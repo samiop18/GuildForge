@@ -12,7 +12,7 @@ const userSchema = new mongoose.Schema({
     },
     password : {
         type : String,
-        required : true,
+        select : false,
     },
     gender : {
         type : String,
@@ -26,6 +26,9 @@ const userSchema = new mongoose.Schema({
         type : String,
         unique : true,
         sparse : true,
+    },
+    avatar : {
+        type : String
     }
 
 })
