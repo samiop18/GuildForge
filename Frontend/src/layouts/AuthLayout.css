@@ -1,0 +1,199 @@
+.auth-card-shell {
+  position: relative;
+  border-radius: 1.125rem;
+  padding: 1.5px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.85);
+}
+
+.auth-card__border {
+  position: absolute;
+  inset: 0;
+  border-radius: 1.125rem;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  background-image: linear-gradient(
+    0deg,
+    rgba(245, 247, 242, 0.35) -40%,
+    rgba(104, 115, 106, 0.25) 100%
+  );
+}
+
+.auth-card__border::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 220%;
+  height: 11rem;
+  transform: translate(-50%, -50%) rotate(0deg);
+  transform-origin: center;
+  background-image: linear-gradient(
+    0deg,
+    rgba(198, 244, 91, 0) 0%,
+    rgba(198, 244, 91, 0.95) 42%,
+    rgba(168, 216, 62, 0.95) 58%,
+    rgba(198, 244, 91, 0) 100%
+  );
+  animation: auth-border-rotate 8s linear infinite;
+}
+
+@keyframes auth-border-rotate {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.auth-card {
+  position: relative;
+  z-index: 1;
+  border-radius: calc(1.125rem - 1.5px);
+  background-color: #0b100d;
+  background-image:
+    radial-gradient(at 88% 40%, #0b100d 0px, transparent 85%),
+    radial-gradient(at 49% 30%, #101812 0px, transparent 85%),
+    radial-gradient(at 14% 26%, #101812 0px, transparent 85%),
+    radial-gradient(at 0% 64%, rgba(49, 69, 4, 0.72) 0px, transparent 85%),
+    radial-gradient(at 41% 94%, rgba(168, 216, 62, 0.16) 0px, transparent 85%),
+    radial-gradient(at 100% 99%, rgba(198, 244, 91, 0.14) 0px, transparent 85%);
+  box-shadow: inset 0 -16px 28px 0 rgba(198, 244, 91, 0.06);
+}
+
+.auth-card-line {
+  width: 100%;
+  height: 1px;
+  border: none;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.auth-check-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 9999px;
+  background-color: #c6f45b;
+  color: #050907;
+  flex-shrink: 0;
+}
+
+.auth-primary-btn {
+  background-image: linear-gradient(0deg, #a8d83e 0%, #c6f45b 100%);
+  color: #050907;
+  font-weight: 600;
+  border: 0;
+  border-radius: 9999px;
+  box-shadow:
+    inset 0 -2px 18px -4px rgba(245, 247, 242, 0.75),
+    0 0 24px -6px rgba(198, 244, 91, 0.45);
+  transition:
+    transform 180ms ease,
+    filter 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.auth-primary-btn:hover {
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 -2px 20px -4px rgba(245, 247, 242, 0.85),
+    0 0 30px -4px rgba(198, 244, 91, 0.6);
+}
+
+.auth-primary-btn:active {
+  transform: scale(0.99);
+}
+
+@keyframes auth-lime-flow {
+  0% {
+    background-position: 0%;
+  }
+  100% {
+    background-position: 200%;
+  }
+}
+
+.auth-github-btn {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 2.75rem;
+  padding: 0.5rem 1.125rem;
+  border-radius: 0.5rem;
+  border: calc(0.08 * 1rem) solid transparent;
+  background-color: #0b100d;
+  background-image:
+    linear-gradient(#0b100d, #0b100d),
+    linear-gradient(#0b100d 50%, rgba(11, 16, 13, 0.6) 80%, rgba(11, 16, 13, 0)),
+    linear-gradient(
+      90deg,
+      #314504,
+      #669112,
+      #a8d83e,
+      #c6f45b,
+      #f5f7f2,
+      #c6f45b,
+      #669112,
+      #314504
+    );
+  background-size: 200%;
+  background-clip: padding-box, border-box, border-box;
+  background-origin: border-box;
+  color: #f5f7f2;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: auth-lime-flow 2.5s infinite linear;
+  transition:
+    transform 200ms ease,
+    color 200ms ease;
+}
+
+.auth-github-btn::before {
+  content: "";
+  position: absolute;
+  bottom: -20%;
+  left: 50%;
+  z-index: -1;
+  height: 22%;
+  width: 60%;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    #314504,
+    #669112,
+    #a8d83e,
+    #c6f45b,
+    #f5f7f2,
+    #c6f45b,
+    #669112,
+    #314504
+  );
+  background-size: 200%;
+  filter: blur(calc(0.8 * 1rem));
+  opacity: 0.65;
+  pointer-events: none;
+  animation: auth-lime-flow 2.5s infinite linear;
+  transition: opacity 200ms ease;
+}
+
+.auth-github-btn:hover {
+  transform: scale(1.02);
+}
+
+.auth-github-btn:hover::before {
+  opacity: 1;
+}
+
+.auth-github-btn:active {
+  transform: scale(0.97);
+}

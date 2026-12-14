@@ -1,30 +1,286 @@
-@import 'tailwindcss';
+@import "tailwindcss";
+@import "lenis/dist/lenis.css";
 
 @theme {
-  --animate-wave: wave 2.5s infinite;
-  --animate-dash: dash 1.5s ease-out forwards;
+  --color-bg-primary: #050907;
+  --color-bg-secondary: #0B100D;
+  --color-bg-card: #101812;
+  --color-bg-elevated: #151E17;
+  --color-lime-primary: #C6F45B;
+  --color-lime-secondary: #A8D83E;
+  --color-text-primary: #F5F7F2;
+  --color-text-secondary: #A1AAA1;
+  --color-text-muted: #68736A;
+  --color-border-subtle: rgba(255, 255, 255, 0.10);
 
-  @keyframes wave {
-    0% { transform: rotate(0.0deg); }
-    10% { transform: rotate(14.0deg); }
-    20% { transform: rotate(-8.0deg); }
-    30% { transform: rotate(14.0deg); }
-    40% { transform: rotate(-4.0deg); }
-    50% { transform: rotate(10.0deg); }
-    60% { transform: rotate(0.0deg); }
-    100% { transform: rotate(0.0deg); }
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #050907;
+    color: #F5F7F2;
+    font-family: var(--font-sans);
   }
 
-  @keyframes dash {
-    from {
-      stroke-dasharray: 0, 100;
-    }
-    to {
-      stroke-dasharray: 94, 100;
-    }
+  body {
+    background-color: #050907;
+    color: #F5F7F2;
+    overflow-x: hidden;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #C6F45B;
+    outline-offset: 2px;
   }
 }
 
-@utility pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+/* Subtle Lime Forge surface & glow helpers */
+.forge-glass {
+  background: rgba(16, 24, 18, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.forge-card {
+  background: #101812;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition: border-color 220ms ease, background-color 220ms ease, transform 220ms ease, box-shadow 220ms ease;
+}
+
+.forge-card:hover {
+  border-color: rgba(198, 244, 91, 0.28);
+  background: #131D16;
+
+  box-shadow: 0 12px 36px -12px rgba(0, 0, 0, 0.65), 0 0 28px -12px rgba(198, 244, 91, 0.14);
+}
+
+.forge-card2 {
+  background: #101812;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition: border-color 220ms ease, background-color 220ms ease, transform 220ms ease, box-shadow 220ms ease;
+}
+
+.forge-card2:hover {
+  border-color: rgba(198, 244, 91, 0.28);
+  transform: scale(1.05);
+  background: #131D16;
+  box-shadow: 0 12px 36px -12px rgba(0, 0, 0, 0.65), 0 0 28px -12px rgba(198, 244, 91, 0.14);
+}
+
+@property --how-gx {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 10%;
+}
+
+@property --how-gy {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 10%;
+}
+
+.how-step-card {
+  --how-gx: 10%;
+  --how-gy: 10%;
+  background-color: #151E17;
+  background-image: radial-gradient(70% 80% at var(--how-gx) var(--how-gy), #314504 60%, #151E17);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition:
+    --how-gx 550ms cubic-bezier(0.22, 1, 0.36, 1),
+    --how-gy 550ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 250ms ease,
+    box-shadow 250ms ease;
+}
+
+.how-step-card:hover {
+  --how-gx: 90%;
+  --how-gy: 30%;
+  border-color: rgba(198, 244, 91, 0.28);
+  box-shadow: 0 12px 36px -12px rgba(0, 0, 0, 0.65), 0 0 28px -12px rgba(198, 244, 91, 0.14);
+}
+
+@property --sq-gx {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 14%;
+}
+
+@property --sq-gy {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 14%;
+}
+
+.squad-radial-card {
+  --sq-gx: 14%;
+  --sq-gy: 14%;
+  position: relative;
+  background-color: #101812;
+  background-image:
+    radial-gradient(80% 90% at var(--sq-gx) var(--sq-gy),
+      rgba(169, 210, 73, 0.13) 10%,
+      rgba(49, 69, 4, 0.38) 50%,
+      #151E17 72%,
+      #101812 100%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  will-change: transform;
+  transition:
+    --sq-gx 550ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sq-gy 550ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 300ms ease,
+    box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.squad-radial-card:hover {
+  --sq-gx: 86%;
+  --sq-gy: 26%;
+  z-index: 10;
+  border-color: rgba(198, 244, 91, 0.32);
+  box-shadow: 0 14px 38px -12px rgba(0, 0, 0, 0.7), 0 0 32px -12px rgba(157, 217, 16, 0.18);
+}
+
+.skill-matrix-prism-card {
+  position: relative;
+  border-radius: 1rem;
+  border: 1px solid rgba(198, 244, 91, 0.28);
+  background: linear-gradient(
+    43deg,
+    #050907 0%,
+    #151E17 24%,
+    #314504 52%,
+    #669112 78%,
+    #A8D83E 100%
+  );
+  background-size: 400% 400%;
+  background-position: 0% 50%;
+  box-shadow:
+    rgba(0, 0, 0, 0.38) 0px -23px 25px 0px inset,
+    rgba(0, 0, 0, 0.3) 0px -36px 30px 0px inset,
+    rgba(0, 0, 0, 0.22) 0px -79px 40px 0px inset,
+    rgba(0, 0, 0, 0.18) 0px 2px 1px,
+    rgba(0, 0, 0, 0.22) 0px 4px 2px,
+    rgba(0, 0, 0, 0.24) 0px 8px 4px,
+    rgba(0, 0, 0, 0.28) 0px 16px 8px,
+    rgba(0, 0, 0, 0.32) 0px 32px 16px;
+  animation: skillGradientShift 6s ease infinite;
+}
+
+@keyframes skillGradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.forge-glow-lime {
+  box-shadow: 0 0 24px -4px rgba(198, 244, 91, 0.35);
+}
+
+.forge-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Landing page cursor-following zoomed grid spotlight */
+.landing-grid-zoom {
+  background-image:
+    linear-gradient(to right, rgba(198, 244, 91, 0.24) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(198, 244, 91, 0.24) 1px, transparent 1px),
+    radial-gradient(circle at 1px 1px, rgba(198, 244, 91, 0.45) 1.2px, transparent 0);
+  background-size: 66px 66px;
+  background-position: var(--zoom-ox, 0px) var(--zoom-oy, 0px);
+  mask-image: radial-gradient(240px circle at var(--cx, 50%) var(--cy, 30%),
+      #000 0%,
+      rgba(0, 0, 0, 0.65) 42%,
+      transparent 100%);
+  -webkit-mask-image: radial-gradient(240px circle at var(--cx, 50%) var(--cy, 30%),
+      #000 0%,
+      rgba(0, 0, 0, 0.65) 42%,
+      transparent 100%);
+}
+
+.landing-cursor-glow {
+  background: radial-gradient(520px circle at var(--cx, 50%) var(--cy, 30%),
+      rgba(198, 244, 91, 0.13) 0%,
+      rgba(168, 216, 62, 0.05) 38%,
+      transparent 72%);
+}
+
+@keyframes forge-float-slow {
+
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes forge-float-delayed {
+
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+
+  50% {
+    transform: translateY(6px);
+  }
+}
+
+@keyframes forge-pulse-soft {
+
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.animate-forge-float {
+  animation: forge-float-slow 6s ease-in-out infinite;
+}
+
+.animate-forge-float-delayed {
+  animation: forge-float-delayed 7.5s ease-in-out infinite;
+}
+
+.animate-forge-pulse {
+  animation: forge-pulse-soft 3.6s ease-in-out infinite;
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #050907;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1D2820;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2D3E32;
 }

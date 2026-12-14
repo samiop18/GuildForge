@@ -1,0 +1,125 @@
+export const TASK_STATUSES = ['TO DO', 'IN PROGRESS', 'IN REVIEW', 'COMPLETED'];
+
+export const TASK_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
+
+export const INITIAL_TASKS = [
+  {
+    id: 'task-1',
+    projectId: 'ws-1',
+    title: 'Implement WebGL Uniform Inspector Panel',
+    description:
+      'Build collapsible numeric sliders and color pickers for live GLSL uniform editing in the right sidebar.',
+    assigneeId: 'dev-1',
+    priority: 'High',
+    dueDate: '2026-12-18',
+    createdAt: '2026-12-06',
+    status: 'COMPLETED',
+    labels: ['React', 'UI/UX', 'Tailwind CSS'],
+    comments: [
+      {
+        id: 'c-1',
+        author: 'Arjun Mehta',
+        text: 'Looks crisp in dark mode. Ready for final QA.',
+        timestamp: 'Yesterday, 4:15 PM',
+      },
+    ],
+    history: ['Created by Arjun Mehta', 'Moved to COMPLETED by Elena Lin'],
+  },
+  {
+    id: 'task-2',
+    projectId: 'ws-1',
+    title: 'Design Multiplayer Cursor Presence Layer',
+    description:
+      'Render smooth interpolated collaborator cursors with handle badges over the shader canvas.',
+    assigneeId: 'dev-5',
+    priority: 'Medium',
+    dueDate: '2026-12-20',
+    createdAt: '2026-12-08',
+    status: 'IN REVIEW',
+    labels: ['WebGL', 'Frontend'],
+    comments: [
+      {
+        id: 'c-2',
+        author: 'Liam Vance',
+        text: 'Added 60fps requestAnimationFrame smoothing.',
+        timestamp: 'Today, 9:40 AM',
+      },
+    ],
+    history: ['Created by Liam Vance', 'Moved to IN REVIEW'],
+  },
+  {
+    id: 'task-3',
+    projectId: 'ws-1',
+    title: 'Build Room Snapshot Persistence API',
+    description:
+      'Create REST & WebSocket handlers to serialize shader graphs and restore room state on reconnect.',
+    assigneeId: 'dev-4',
+    priority: 'Urgent',
+    dueDate: '2026-12-22',
+    createdAt: '2026-12-09',
+    status: 'IN PROGRESS',
+    labels: ['Node.js', 'Backend'],
+    comments: [],
+    history: ['Assigned to Nadia Okafor', 'Moved to IN PROGRESS'],
+  },
+  {
+    id: 'task-4',
+    projectId: 'ws-1',
+    title: 'Configure Docker Compose Dev Environment',
+    description:
+      'Provide one-command local startup for frontend, WebSocket relay, and Postgres store.',
+    assigneeId: 'dev-me',
+    priority: 'Low',
+    dueDate: '2026-12-26',
+    createdAt: '2026-12-10',
+    status: 'TO DO',
+    labels: ['Docker', 'DevOps'],
+    comments: [],
+    history: ['Created by Arjun Mehta'],
+  },
+  {
+    id: 'task-5',
+    projectId: 'ws-1',
+    title: 'Add Keyboard Shortcuts for Node Canvas',
+    description:
+      'Support Cmd/Ctrl+K quick node search, Delete to remove selected node, and Space+Drag panning.',
+    assigneeId: 'dev-1',
+    priority: 'Medium',
+    dueDate: '2026-12-24',
+    createdAt: '2026-12-11',
+    status: 'TO DO',
+    labels: ['React', 'UI/UX'],
+    comments: [],
+    history: ['Created by Elena Lin'],
+  },
+  {
+    id: 'task-6',
+    projectId: 'ws-2',
+    title: 'Benchmark Local AST Indexing Speed',
+    description:
+      'Measure parse times across 500-file TypeScript and Python repositories.',
+    assigneeId: 'dev-3',
+    priority: 'High',
+    dueDate: '2026-12-19',
+    createdAt: '2026-12-05',
+    status: 'COMPLETED',
+    labels: ['Python', 'AI/ML'],
+    comments: [],
+    history: ['Completed by Sora Takahashi'],
+  },
+  {
+    id: 'task-7',
+    projectId: 'ws-2',
+    title: 'Design Inline Diff Review Card',
+    description:
+      'Create compact diff suggestion cards with Accept, Dismiss, and Explain actions.',
+    assigneeId: 'dev-me',
+    priority: 'High',
+    dueDate: '2026-12-23',
+    createdAt: '2026-12-10',
+    status: 'IN PROGRESS',
+    labels: ['React', 'Tailwind CSS'],
+    comments: [],
+    history: ['Assigned to Arjun Mehta'],
+  },
+];
