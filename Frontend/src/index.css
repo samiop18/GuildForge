@@ -1,1 +1,30 @@
-@import 'tailwindcss'
+@import 'tailwindcss';
+
+@theme {
+  --animate-wave: wave 2.5s infinite;
+  --animate-dash: dash 1.5s ease-out forwards;
+
+  @keyframes wave {
+    0% { transform: rotate(0.0deg); }
+    10% { transform: rotate(14.0deg); }
+    20% { transform: rotate(-8.0deg); }
+    30% { transform: rotate(14.0deg); }
+    40% { transform: rotate(-4.0deg); }
+    50% { transform: rotate(10.0deg); }
+    60% { transform: rotate(0.0deg); }
+    100% { transform: rotate(0.0deg); }
+  }
+
+  @keyframes dash {
+    from {
+      stroke-dasharray: 0, 100;
+    }
+    to {
+      stroke-dasharray: 94, 100;
+    }
+  }
+}
+
+@utility pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

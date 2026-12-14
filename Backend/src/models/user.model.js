@@ -29,6 +29,44 @@ const userSchema = new mongoose.Schema({
     },
     avatar : {
         type : String
+    },
+    skillMatrix : {
+        frontend : {
+            type : Number,
+            default : 0,
+            min : [0, 'Skill level cannot be negative'],
+            max : [10 , 'Skill level cannot be greater than 10']
+        },
+        backend : {
+            type : Number,
+            default : 0,
+            min : [0, 'Skill level cannot be negative'],
+            max : [10 , 'Skill level cannot be greater than 10']
+        },
+        aiml : {
+            type : Number,
+            default : 0,
+            min : [0, 'Skill level cannot be negative'],
+            max : [10 , 'Skill level cannot be greater than 10']
+        },
+        uiux : {
+            type : Number,
+            default : 0,
+            min : [0, 'Skill level cannot be negative'],
+            max : [10 , 'Skill level cannot be greater than 10']
+        },
+        devops : {
+            type : Number,
+            default : 0,
+            min : [0, 'Skill level cannot be negative'],
+            max : [10 , 'Skill level cannot be greater than 10']
+        },
+        vibeCoding : {
+            type : Number,
+            default : 0,
+            min : [0, 'Skill level cannot be negative'],
+            max : [10 , 'Skill level cannot be greater than 10']
+        }
     }
 
 })

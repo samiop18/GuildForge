@@ -13,38 +13,38 @@ const Hero = () => {
     const feature1 = [
   {
     id: 1,
-    text: "Discover active dev squads aligned with your stack preferences.",
-    
+    text: "Discover active dev squads."
   },
   {
     id: 2,
-    text: "Match with projects fitting your specific domain interests."
+    text: "Match projects by stack."
   },
   {
     id: 3,
-    text: "Join structural engineering pipelines instantly via secure codes."
+    text: "Join via secure codes."
   },
   {
     id: 4,
-    text: "Filter workspaces by timeline, tags, and architectural complexity."
+    text: "Filter by architectural complexity."
   }
 ];
-  const feature2 = [
+
+const feature2 = [
   {
     id: 1,
-    text: "Search granular matrix profiles matching exact skill requirements."
+    text: "Search precise matrix profiles."
   },
   {
     id: 2,
-    text: "Identify verified contributors based on historical codebase roles."
+    text: "Identify verified codebase contributors."
   },
   {
     id: 3,
-    text: "Filter by university status or active team availability."
+    text: "Filter by university status."
   },
   {
     id: 4,
-    text: "Balance team dynamics using role-based profile analytics."
+    text: "Analyze role-based team dynamics."
   }
 ];
     
@@ -64,7 +64,7 @@ const Hero = () => {
             <h1 className={`cursor-pointer text-gray-200 font-extrabold lg:text-5xl text-4xl transition-all duration-1000 ease-in-out ${opened ? "opacity-100" : "opacity-0"}`}>GUILD<span className="text-green-400">FORGE</span></h1>
             <div className="mt-10 flex justify-center items-center gap-5">
                 <Link to="/login" className="h-15 lg:w-40 w-35 flex items-center justify-center text-center text-gray-200 bg-linear-to-bl from-green-900 to-black rounded-md py-3 border-x-15 border-green-800 transition-all duration-300 ease-in-out hover:border-x-0 hover:from-black hover:to-green-900 hover:scale-102">Login /<br/>Register</Link>
-                <Link to="/" className="h-15 lg:w-40 w-35 flex items-center justify-center text-center text-gray-200 bg-linear-to-br from-green-900 to-black rounded-md py-3 border-x-15 border-green-800 transition-all duration-300 ease-in-out hover:border-x-0 hover:from-black hover:to-green-900 hover:scale-102">Check out <br/>guild matrix</Link>
+                <Link to="/dashboard" className="h-15 lg:w-40 w-35 flex items-center justify-center text-center text-gray-200 bg-linear-to-br from-green-900 to-black rounded-md py-3 border-x-15 border-green-800 transition-all duration-300 ease-in-out hover:border-x-0 hover:from-black hover:to-green-900 hover:scale-102">Check out <br/>guild matrix</Link>
             </div>
         </div>
         <div className={`hidden lg:flex transition-all duration-800 ease-in-out ${opened ? "translate-x-0" : "translate-x-96"} rounded-l-4xl w-1/4 h-7/10 bg-linear-to-r from-black to-green-900 border-l-20 border-green-800 flex items-center justify-center flex-col gap-5`}>
