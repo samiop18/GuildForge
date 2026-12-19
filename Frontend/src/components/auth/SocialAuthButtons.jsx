@@ -3,7 +3,7 @@ import React from 'react';
 export function SocialAuthButtons({ onPreviewAuth }) {
   return (
     <div className="space-y-3">
-      <div className="relative py-1 flex items-center">
+      <div className="relative py-2 flex items-center">
         <div className="flex-grow border-t border-white/10" />
         <span className="px-3 text-[11px] uppercase tracking-wider text-[#68736A]">
           or continue with
