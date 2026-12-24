@@ -1,0 +1,179 @@
+{
+  "info": {
+    "name": "GuildForge Backend — Phase 1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Postman-compatible collection for GuildForge Phase 1 Authentication, Health, and User Profile APIs."
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "username", "value": "arjun_dev" },
+    { "key": "projectId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Arjun Mehta\",\n  \"username\": \"arjun_dev\",\n  \"email\": \"arjun@guildforge.dev\",\n  \"password\": \"Password123\",\n  \"confirmPassword\": \"Password123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"arjun@guildforge.dev\",\n  \"password\": \"Password123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Get Current User",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "Forgot Password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"arjun@guildforge.dev\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/forgot-password"
+          }
+        },
+        {
+          "name": "Reset Password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"REPLACE_WITH_TOKEN\",\n  \"password\": \"NewPassword123\",\n  \"confirmPassword\": \"NewPassword123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/reset-password"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users & Profile",
+      "item": [
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/me"
+          }
+        },
+        {
+          "name": "Update My Profile",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bio\": \"Building AI-powered squad tools.\",\n  \"location\": \"Bengaluru, India\",\n  \"specialization\": \"Full-Stack & AI Systems\",\n  \"experienceLevel\": \"Intermediate\",\n  \"technicalInterests\": [\"AI Agents\", \"Design Systems\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/users/me"
+          }
+        },
+        {
+          "name": "Update 6D Skill Matrix",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skills\": {\n    \"frontend\": 9,\n    \"backend\": 8,\n    \"aiMl\": 8,\n    \"uiUx\": 7,\n    \"devOps\": 6,\n    \"vibeCoding\": 9\n  },\n  \"technologies\": {\n    \"frontend\": [\"React\", \"Tailwind CSS\"],\n    \"backend\": [\"Node.js\", \"Express\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/users/me/skills"
+          }
+        },
+        {
+          "name": "Update Availability",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"availability\": \"Open to Hackathons\"\n}"
+            },
+            "url": "{{baseUrl}}/api/users/me/availability"
+          }
+        },
+        {
+          "name": "Add Portfolio Project",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"GuildForge Matchmaker\",\n  \"description\": \"6-axis developer matchmaking workspace\",\n  \"technologies\": [\"React\", \"Node.js\", \"MongoDB\"],\n  \"githubUrl\": \"https://github.com/example/guildforge\",\n  \"liveUrl\": \"https://guildforge.example.com\",\n  \"category\": \"AI/ML\",\n  \"status\": \"Completed\"\n}"
+            },
+            "url": "{{baseUrl}}/api/users/me/portfolio"
+          }
+        },
+        {
+          "name": "Update Portfolio Project",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"In Progress\"\n}"
+            },
+            "url": "{{baseUrl}}/api/users/me/portfolio/{{projectId}}"
+          }
+        },
+        {
+          "name": "Delete Portfolio Project",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/users/me/portfolio/{{projectId}}"
+          }
+        },
+        {
+          "name": "Get Public Profile by Username",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/{{username}}"
+          }
+        }
+      ]
+    }
+  ]
+}

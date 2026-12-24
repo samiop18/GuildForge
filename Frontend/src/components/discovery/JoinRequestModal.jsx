@@ -1,32 +1,48 @@
 import React, { useState } from 'react';
 import { Modal } from '../common/Modal';
 import { Button } from '../common/Button';
+import { OrbitSpinner } from '../common/Loaders';
 
 function JoinRequestForm({ squad, onClose, onSubmit }) {
-  const openRoles = squad.openRoles?.filter((r) => r.status === 'Open') || [];
-  const defaultRole = openRoles[0]?.role || squad.openRoles?.[0]?.role || 'Collaborator';
+  const roles = squad.openRoles || squad.requiredRoles || [];
+  const openRoles = roles.filter((r) => {
+    const slots = r.slots ?? 1;
+    const filled = r.filledSlots ?? (r.status === 'Filled' ? slots : 0);
+    return filled < slots;
+  });
+  const defaultRole = openRoles[0]?.role || 'Collaborator';
 
   const [role, setRole] = useState(defaultRole);
   const [intro, setIntro] = useState('');
   const [motivation, setMotivation] = useState('');
   const [experience, setExperience] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     if (!intro.trim() || !motivation.trim()) {
       setError('Please provide a short introduction and why you want to join.');
       return;
     }
-    const ok = onSubmit({
-      squadId: squad.id,
-      squadName: squad.name,
-      role,
-      intro: intro.trim(),
-      motivation: motivation.trim(),
-      experience: experience.trim(),
-    });
-    if (ok) onClose();
+
+    setSubmitting(true);
+    setError('');
+    try {
+      const ok = await onSubmit({
+        squadId: squad.id,
+        squadName: squad.name,
+        role,
+        intro: intro.trim(),
+        motivation: motivation.trim(),
+        experience: experience.trim(),
+      });
+      if (ok) onClose();
+    } catch (err) {
+      setError(err.message || 'Unable to submit join request.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -41,11 +57,19 @@ function JoinRequestForm({ squad, onClose, onSubmit }) {
           onChange={(e) => setRole(e.target.value)}
           className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
         >
-          {squad.openRoles.map((r, i) => (
-            <option key={`${r.role}-${i}`} value={r.role}>
-              {r.role} ({r.status})
-            </option>
-          ))}
+          {openRoles.length > 0 ? (
+            openRoles.map((r, i) => {
+              const slots = r.slots ?? 1;
+              const filled = r.filledSlots ?? 0;
+              return (
+                <option key={`${r.role}-${i}`} value={r.role}>
+                  {r.role} ({filled}/{slots} filled)
+                </option>
+              );
+            })
+          ) : (
+            <option value="Collaborator">Collaborator</option>
+          )}
         </select>
       </div>
 
@@ -97,8 +121,15 @@ function JoinRequestForm({ squad, onClose, onSubmit }) {
         <Button variant="ghost" size="sm" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" size="sm">
-          Submit Request
+        <Button type="submit" variant="primary" size="sm" disabled={submitting}>
+          {submitting ? (
+            <span className="inline-flex items-center gap-2">
+              <OrbitSpinner size="xs" tone="dark" />
+              <span>Submitting...</span>
+            </span>
+          ) : (
+            'Submit Request'
+          )}
         </Button>
       </div>
     </form>
@@ -113,7 +144,7 @@ export function JoinRequestModal({ squad, open, onClose, onSubmit }) {
       open={open}
       onClose={onClose}
       title={`Request to Join ${squad.name}`}
-      subtitle={`Project: ${squad.projectTitle} · Frontend demo request`}
+      subtitle={`Project: ${squad.projectTitle}`}
     >
       <JoinRequestForm key={squad.id} squad={squad} onClose={onClose} onSubmit={onSubmit} />
     </Modal>

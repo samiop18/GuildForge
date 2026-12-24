@@ -12,7 +12,6 @@ const APP_NAV_ITEMS = [
   { to: '/messages', label: 'Messages', icon: 'messages' },
   { to: '/workspace', label: 'Workspace', icon: 'workspace' },
   { to: '/hackathons', label: 'Hackathons', icon: 'hackathons' },
-  { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
 function SidebarPanel({

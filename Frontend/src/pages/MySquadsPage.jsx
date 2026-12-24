@@ -1,64 +1,45 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AppLayout } from '../layouts/AppLayout';
 import { useGuildForge } from '../context/GuildForgeContext';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
-import { Modal } from '../components/common/Modal';
 import { UserAvatar } from '../components/common/UserAvatar';
-import { SquadAvatarPicker } from '../components/squads/SquadAvatarPicker';
+import { PencilIcon } from '../components/common/Icons';
+import { EditSquadModal } from '../components/squads/EditSquadModal';
+import { RolePositionsModal } from '../components/squads/RolePositionsModal';
+import { LeaveSquadModal } from '../components/squads/LeaveSquadModal';
 
 const TABS = [
   { id: 'all', label: 'My Squads' },
   { id: 'created', label: 'Created by Me' },
   { id: 'joined', label: 'Joined Squads' },
-  { id: 'requests', label: 'Pending Requests' },
+  { id: 'requests', label: 'Requests' },
   { id: 'invitations', label: 'Invitations' },
 ];
 
 export function MySquadsPage() {
   const {
     userProfile,
-    developers,
     squads,
     joinRequests,
     incomingInvitations,
     respondToInvitation,
+    cancelJoinRequest,
     updateSquad,
+    leaveSquad,
   } = useGuildForge();
 
   const [activeTab, setActiveTab] = useState('all');
-  const [avatarEditSquad, setAvatarEditSquad] = useState(null);
-  const [draftAvatar, setDraftAvatar] = useState('');
+  const [editingSquadId, setEditingSquadId] = useState(null);
+  const [roleModalSquadId, setRoleModalSquadId] = useState(null);
+  const [leavingSquadId, setLeavingSquadId] = useState(null);
 
   const createdSquads = squads.filter((s) => s.isCreatedByMe);
   const joinedSquads = squads.filter((s) => s.isJoined && !s.isCreatedByMe);
   const allMySquads = squads.filter((s) => s.isJoined || s.isCreatedByMe);
 
-  function getMemberInfo(memberId) {
-    if (memberId === 'dev-me') {
-      return {
-        initials: userProfile.initials,
-        avatar: userProfile.avatar,
-        name: userProfile.fullName,
-      };
-    }
-    const found = developers.find((d) => d.id === memberId);
-    return found
-      ? { initials: found.initials, avatar: found.avatar, name: found.fullName }
-      : { initials: 'DV', avatar: '', name: 'Developer' };
-  }
-
-  function openAvatarEditor(squad) {
-    setAvatarEditSquad(squad);
-    setDraftAvatar(squad.avatar || '');
-  }
-
-  function saveSquadAvatar(e) {
-    e.preventDefault();
-    if (!avatarEditSquad) return;
-    updateSquad(avatarEditSquad.id, { avatar: draftAvatar });
-    setAvatarEditSquad(null);
-  }
+  const pendingJoinRequests = joinRequests.filter((r) => r.status === 'pending');
+  const pendingInvitations = incomingInvitations.filter((i) => i.status === 'pending');
 
   const displayedSquads =
     activeTab === 'created'
@@ -67,9 +48,41 @@ export function MySquadsPage() {
         ? joinedSquads
         : allMySquads;
 
+  const tabCounts = {
+    all: allMySquads.length,
+    created: createdSquads.length,
+    joined: joinedSquads.length,
+    requests: pendingJoinRequests.length,
+    invitations: pendingInvitations.length,
+  };
+
+  const editingSquad = squads.find((s) => s.id === editingSquadId) || null;
+  const roleModalSquad = squads.find((s) => s.id === roleModalSquadId) || null;
+  const editingMembers = useMemo(
+    () =>
+      (editingSquad?.members || []).map((m) => ({
+        id: m.userId,
+        fullName: m.user?.fullName || 'Builder',
+        gender: m.user?.gender || 'others',
+      })),
+    [editingSquad]
+  );
+
+  const leavingSquad = squads.find((s) => s.id === leavingSquadId) || null;
+  const leavingOtherMembers = useMemo(
+    () =>
+      (leavingSquad?.members || [])
+        .filter((m) => m.userId !== userProfile.id)
+        .map((m) => ({
+          id: m.userId,
+          fullName: m.user?.fullName || 'Builder',
+        })),
+    [leavingSquad, userProfile.id]
+  );
+
   return (
     <AppLayout pageTitle="My Squads">
-      <div className="space-y-7">
+      <div className="space-y-6">
         {/* Header */}
         <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -80,7 +93,7 @@ export function MySquadsPage() {
               My <span className="text-[#C6F45B]">Squads</span>
             </h2>
             <p className="text-sm text-[#A1AAA1] mt-1">
-              Manage your created squads, active teams, join requests, and invitations.
+              Manage your squads, team avatars, constraints, leader role, and visibility.
             </p>
           </div>
 
@@ -94,28 +107,6 @@ export function MySquadsPage() {
           </div>
         </section>
 
-        {/* Summary Counters */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="forge-card rounded-2xl p-4">
-            <div className="text-xs text-[#A1AAA1]">Squads Created</div>
-            <div className="text-2xl font-mono text-[#C6F45B] mt-1">{createdSquads.length}</div>
-          </div>
-          <div className="forge-card rounded-2xl p-4">
-            <div className="text-xs text-[#A1AAA1]">Squads Joined</div>
-            <div className="text-2xl font-mono text-[#F5F7F2] mt-1">{joinedSquads.length}</div>
-          </div>
-          <div className="forge-card rounded-2xl p-4">
-            <div className="text-xs text-[#A1AAA1]">Pending Invitations</div>
-            <div className="text-2xl font-mono text-[#F5F7F2] mt-1">
-              {incomingInvitations.length}
-            </div>
-          </div>
-          <div className="forge-card rounded-2xl p-4">
-            <div className="text-xs text-[#A1AAA1]">Pending Join Requests</div>
-            <div className="text-2xl font-mono text-[#F5F7F2] mt-1">{joinRequests.length}</div>
-          </div>
-        </section>
-
         {/* Tabs */}
         <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
           {TABS.map((tab) => {
@@ -125,248 +116,372 @@ export function MySquadsPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm transition-colors cursor-pointer ${active
-                  ? 'bg-[#C6F45B] text-[#050907] font-medium'
-                  : 'bg-[#101812] text-[#A1AAA1] border border-white/10 hover:text-[#F5F7F2]'
-                  }`}
+                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm transition-colors cursor-pointer inline-flex items-center gap-2 ${
+                  active
+                    ? 'bg-[#C6F45B] text-[#050907] font-medium'
+                    : 'bg-[#101812] text-[#A1AAA1] border border-white/10 hover:text-[#F5F7F2]'
+                }`}
               >
-                {tab.label}
+                <span>{tab.label}</span>
+                <span
+                  className={`font-mono text-[11px] ${
+                    active ? 'text-[#050907]/80' : 'text-[#68736A]'
+                  }`}
+                >
+                  {tabCounts[tab.id]}
+                </span>
               </button>
             );
           })}
         </div>
 
-        {/* Tab Content */}
+        {/* Content */}
         {activeTab === 'requests' ? (
           <div className="space-y-3">
-            {joinRequests.length === 0 ? (
+            {pendingJoinRequests.length === 0 ? (
               <div className="forge-card rounded-2xl p-8 text-center text-sm text-[#A1AAA1]">
                 No pending join requests.
               </div>
             ) : (
-              joinRequests.map((req) => {
-                const targetSquad = squads.find((s) => s.id === req.squadId);
-                return (
-                  <div
-                    key={req.id}
-                    className="forge-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <UserAvatar
-                        src={targetSquad?.avatar}
-                        initials={targetSquad?.initials || req.squadName.slice(0, 2).toUpperCase()}
-                        alt={`${req.squadName} team avatar`}
-                        className="w-11 h-11 rounded-xl bg-[#151E17] border border-[#C6F45B]/35"
-                        textClassName="text-xs font-mono font-medium text-[#C6F45B]"
-                      />
-                      <div>
-                        <div className="flex items-center gap-2.5">
-                          <h3 className="text-base font-medium text-[#F5F7F2]">{req.squadName}</h3>
-                          <Badge tone="lime" dot>
-                            {req.status}
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-[#A1AAA1] mt-1">
-                          Requested role: <span className="text-[#F5F7F2]">{req.role}</span> ·{' '}
-                          {req.createdAt}
-                        </p>
+              pendingJoinRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="forge-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <UserAvatar
+                      src={req.squad?.logo}
+                      initials={
+                        req.squad?.initials || req.squad?.name?.slice(0, 2).toUpperCase() || 'SQ'
+                      }
+                      alt={`${req.squad?.name || 'Squad'} team avatar`}
+                      className="w-11 h-11 rounded-xl bg-[#151E17] border border-[#C6F45B]/35"
+                      textClassName="text-xs font-mono font-medium text-[#C6F45B]"
+                    />
+                    <div>
+                      <div className="flex items-center gap-2.5">
+                        <h3 className="text-base font-medium text-[#F5F7F2]">
+                          {req.squad?.name || 'Squad'}
+                        </h3>
+                        <Badge tone="lime" dot>
+                          {req.status}
+                        </Badge>
                       </div>
+                      {req.squad?.projectTitle && (
+                        <p className="text-xs text-[#C6F45B] mt-0.5">{req.squad.projectTitle}</p>
+                      )}
                     </div>
+                  </div>
+                  <div className="flex items-center gap-2">
                     <Button variant="secondary" size="sm" to={`/squads/${req.squadId}`}>
                       View Squad
                     </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => cancelJoinRequest(req.squadId, req.id)}
+                      className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
+                    >
+                      Cancel Request
+                    </Button>
                   </div>
-                );
-              })
+                </div>
+              ))
             )}
           </div>
         ) : activeTab === 'invitations' ? (
           <div className="space-y-3">
-            {incomingInvitations.length === 0 ? (
+            {pendingInvitations.length === 0 ? (
               <div className="forge-card rounded-2xl p-8 text-center text-sm text-[#A1AAA1]">
                 No pending squad invitations.
               </div>
             ) : (
-              incomingInvitations.map((inv) => {
-                const targetSquad = squads.find((s) => s.id === inv.squadId);
-                return (
-                  <div
-                    key={inv.id}
-                    className="forge-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <UserAvatar
-                        src={targetSquad?.avatar}
-                        initials={targetSquad?.initials || inv.squadName.slice(0, 2).toUpperCase()}
-                        alt={`${inv.squadName} team avatar`}
-                        className="w-11 h-11 rounded-xl bg-[#151E17] border border-[#C6F45B]/35"
-                        textClassName="text-xs font-mono font-medium text-[#C6F45B]"
-                      />
-                      <div>
-                        <div className="flex items-center gap-2.5">
-                          <h3 className="text-base font-medium text-[#F5F7F2]">{inv.squadName}</h3>
-                          <Badge tone="lime">Invited as {inv.role}</Badge>
-                        </div>
-                        <p className="text-xs text-[#A1AAA1] mt-1">
-                          Invited by {inv.from} · {inv.sentAt}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => respondToInvitation(inv.id, false)}
-                      >
-                        Decline
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => respondToInvitation(inv.id, true)}
-                      >
-                        Accept Invite
-                      </Button>
+              pendingInvitations.map((inv) => (
+                <div
+                  key={inv.id}
+                  className="forge-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <UserAvatar
+                      src={inv.squad?.logo}
+                      initials={
+                        inv.squad?.initials || inv.squad?.name?.slice(0, 2).toUpperCase() || 'SQ'
+                      }
+                      alt={`${inv.squad?.name || 'Squad'} team avatar`}
+                      className="w-11 h-11 rounded-xl bg-[#151E17] border border-[#C6F45B]/35"
+                      textClassName="text-xs font-mono font-medium text-[#C6F45B]"
+                    />
+                    <div>
+                      <h3 className="text-base font-medium text-[#F5F7F2]">
+                        {inv.squad?.name || 'Squad'}
+                      </h3>
+                      <p className="text-xs text-[#A1AAA1] mt-1">
+                        Invited by {inv.inviter?.fullName || 'Squad Leader'}
+                      </p>
                     </div>
                   </div>
-                );
-              })
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => respondToInvitation(inv.id, false)}
+                    >
+                      Decline
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => respondToInvitation(inv.id, true)}
+                    >
+                      Accept Invite
+                    </Button>
+                  </div>
+                </div>
+              ))
             )}
           </div>
         ) : displayedSquads.length === 0 ? (
           <div className="forge-card rounded-2xl p-8 text-center space-y-3">
-            <p className="text-sm text-[#A1AAA1]">No squads in this view yet.</p>
+            <p className="text-sm text-[#A1AAA1]">You are not part of any squads yet.</p>
             <Button variant="primary" size="sm" to="/squads/create">
               Create Your First Squad
             </Button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {displayedSquads.map((squad) => (
-              <article
-                key={squad.id}
-                className="squad-radial-card rounded-2xl p-6 flex flex-col justify-between gap-5"
-              >
-                <div className="space-y-3.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="relative shrink-0">
+            {displayedSquads.map((squad) => {
+              const isManager = squad.isCreatedByMe || squad.myPermissionRole === 'Admin';
+              const activeCount = squad.members?.length || squad.memberIds?.length || 1;
+              const isFull = activeCount >= squad.maximumMembers;
+              const targetNetworkLabel =
+                squad.targetNetwork === 'within_university'
+                  ? squad.universityName || userProfile.university || 'Within University'
+                  : 'Any University';
+
+              return (
+                <article
+                  key={squad.id}
+                  className="squad-radial-card rounded-2xl p-6 flex flex-col justify-between gap-5"
+                >
+                  <div className="space-y-4">
+                    {/* 1. Squad Name, 2. Team Avatar, 3. Project Title, 6. Public/Private */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3.5 min-w-0">
                         <UserAvatar
-                          src={squad.avatar}
+                          src={squad.logo || squad.avatar}
                           initials={squad.initials}
                           alt={`${squad.name} team avatar`}
-                          className="w-12 h-12 rounded-xl bg-[#151E17] border border-[#C6F45B]/35"
-                          textClassName="text-sm font-mono font-medium text-[#C6F45B]"
+                          className="w-14 h-14 rounded-2xl bg-[#151E17] border border-[#C6F45B]/40"
+                          textClassName="text-base font-mono font-medium text-[#C6F45B]"
                         />
-                        {(squad.isCreatedByMe || squad.leaderId === 'dev-me') && (
+                        <div className="min-w-0">
+                          <h3 className="text-lg font-medium text-[#F5F7F2] truncate">
+                            {squad.name}
+                          </h3>
+                          <p className="text-xs sm:text-sm text-[#C6F45B] truncate">
+                            {squad.projectTitle}
+                          </p>
+                        </div>
+                      </div>
+
+                      <Badge
+                        tone={squad.visibility === 'private' ? 'lime' : 'neutral'}
+                        className="shrink-0 capitalize"
+                      >
+                        {squad.visibility === 'private' ? 'Private (Full)' : 'Public'}
+                      </Badge>
+                    </div>
+
+                    {/* 5. Leader Role */}
+                    <div className="rounded-xl bg-[#0B100D]/80 border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[#68736A]">Leader Role</span>
+                      <span className="text-[#F5F7F2] font-medium truncate">
+                        {squad.leaderRole || 'Squad Lead'}{' '}
+                        <span className="text-[#A1AAA1] font-normal">· {squad.leaderName}</span>
+                      </span>
+                    </div>
+
+                    {/* 4. Squad Constraints */}
+                    <div className="grid grid-cols-2 gap-2.5 text-xs">
+                      <div className="rounded-xl bg-[#0B100D]/80 border border-white/10 p-3">
+                        <div className="text-[11px] text-[#68736A]">Max Members</div>
+                        <div className="font-mono text-[#F5F7F2] mt-0.5">
+                          <span className={isFull ? 'text-[#C6F45B]' : ''}>{activeCount}</span> /{' '}
+                          {squad.maximumMembers}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#0B100D]/80 border border-white/10 p-3">
+                        <div className="text-[11px] text-[#68736A]">Min Members</div>
+                        <div className="font-mono text-[#F5F7F2] mt-0.5">
+                          {squad.minimumMembers ?? 2} required
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#0B100D]/80 border border-white/10 p-3">
+                        <div className="text-[11px] text-[#68736A]">Min Female Members</div>
+                        <div className="font-mono text-[#F5F7F2] mt-0.5">
+                          {squad.minFemaleMembers > 0 ? (
+                            <>
+                              <span className="text-[#C6F45B]">{squad.femaleMemberCount ?? 0}</span>{' '}
+                              / {squad.minFemaleMembers} min
+                            </>
+                          ) : (
+                            'No minimum'
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#0B100D]/80 border border-white/10 p-3">
+                        <div className="text-[11px] text-[#68736A]">Target Network</div>
+                        <div
+                          className="text-[#F5F7F2] mt-0.5 truncate"
+                          title={targetNetworkLabel}
+                        >
+                          {targetNetworkLabel}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Team Members & Empty Slots */}
+                    <div className="rounded-xl bg-[#0B100D]/80 border border-white/10 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-[#68736A]">Team Roles &amp; Slots</span>
+                          <span className="text-[11px] font-mono text-[#A1AAA1]">
+                            {activeCount}/{squad.maximumMembers} filled
+                          </span>
+                        </div>
+                        {isManager && (
                           <button
                             type="button"
-                            onClick={() => openAvatarEditor(squad)}
-                            title="Change team avatar"
-                            aria-label={`Change team avatar for ${squad.name}`}
-                            className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-md bg-[#151E17] border border-[#C6F45B]/50 text-[#C6F45B] hover:bg-[#C6F45B] hover:text-[#050907] flex items-center justify-center transition-colors cursor-pointer"
+                            onClick={() => setRoleModalSquadId(squad.id)}
+                            aria-label={`Edit role positions for ${squad.name}`}
+                            title="Specify or add role slots"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#151E17] border border-[#C6F45B]/35 px-2 py-1 text-[11px] text-[#C6F45B] hover:bg-[#C6F45B]/15 transition-colors cursor-pointer"
                           >
-                            <svg
-                              viewBox="0 0 16 16"
-                              fill="currentColor"
-                              className="w-2.5 h-2.5"
-                              aria-hidden="true"
-                            >
-                              <path d="M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm1.414 1.06a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354l-1.086-1.086ZM11.189 6.25 9.75 4.81l-6.286 6.287a.25.25 0 0 0-.064.108l-.558 1.953 1.953-.558a.25.25 0 0 0 .108-.064L11.189 6.25Z" />
-                            </svg>
+                            <PencilIcon className="w-3 h-3" />
+                            <span>Edit Roles</span>
                           </button>
                         )}
                       </div>
-                      <div className="min-w-0">
-                        <h3 className="text-base font-medium text-[#F5F7F2] truncate">
-                          {squad.name}
-                        </h3>
-                        <p className="text-xs text-[#C6F45B] truncate">{squad.projectTitle}</p>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {(squad.requiredRoles || squad.openRoles || []).map((item, idx) => {
+                          const slots = item.slots ?? 1;
+                          const filled = item.filledSlots ?? (item.status === 'Filled' ? slots : 0);
+                          const isOpen = filled < slots;
+                          return (
+                            <span
+                              key={`${item.role}-${idx}`}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] border ${
+                                isOpen
+                                  ? 'bg-[#C6F45B]/10 border-[#C6F45B]/35 text-[#F5F7F2]'
+                                  : 'bg-[#101812] border-white/10 text-[#A1AAA1]'
+                              }`}
+                            >
+                              <span>{item.role}</span>
+                              {item.isLeaderSlot && (
+                                <span className="text-[10px] font-mono text-[#C6F45B]">· Lead</span>
+                              )}
+                              <span
+                                className={`font-mono text-[10px] ${
+                                  isOpen ? 'text-[#C6F45B]' : 'text-[#68736A]'
+                                }`}
+                              >
+                                {filled}/{slots}
+                              </span>
+                            </span>
+                          );
+                        })}
+
+                        {(() => {
+                          const minM = squad.minimumMembers ?? 2;
+                          const allocated = squad.totalAllocatedSlots ?? 1;
+                          const unnamedMin = Math.max(0, minM - Math.max(activeCount, allocated));
+                          return unnamedMin > 0 ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] border border-dashed border-white/20 text-[#68736A]">
+                              +{unnamedMin} Empty Min Slot{unnamedMin === 1 ? '' : 's'}
+                            </span>
+                          ) : null;
+                        })()}
                       </div>
                     </div>
-                    <Badge tone={squad.isCreatedByMe ? 'lime' : 'neutral'} className="shrink-0">
-                      {squad.isCreatedByMe ? 'Owner' : squad.myRole || 'Member'}
-                    </Badge>
                   </div>
 
-                  <p className="text-sm text-[#A1AAA1] leading-relaxed">{squad.description}</p>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {squad.technologies.map((tech) => (
-                      <Badge key={tech} tone="elevated">
-                        {tech}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  {/* Actions Footer */}
+                  <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex -space-x-2">
-                      {squad.memberIds.map((mId) => {
-                        const member = getMemberInfo(mId);
-                        return (
-                          <UserAvatar
-                            key={mId}
-                            src={member.avatar}
-                            initials={member.initials}
-                            alt={`${member.name} avatar`}
-                            className="w-7 h-7 rounded-lg bg-[#151E17] border border-[#050907]"
-                            textClassName="text-[10px] font-mono text-[#C6F45B]"
-                          />
-                        );
-                      })}
+                      {(squad.members || []).map((member) => (
+                        <UserAvatar
+                          key={member.userId}
+                          src={member.user?.avatar}
+                          initials={member.user?.initials || 'DV'}
+                          alt={`${member.user?.fullName || 'Member'} avatar`}
+                          className="w-7 h-7 rounded-lg bg-[#151E17] border border-[#050907]"
+                          textClassName="text-[10px] font-mono text-[#C6F45B]"
+                        />
+                      ))}
                     </div>
-                    <span className="text-xs text-[#A1AAA1] font-mono">
-                      {squad.memberIds.length} / {squad.maxSize}
-                    </span>
-                  </div>
 
-                  <div className="flex items-center gap-2">
-                    {(squad.isCreatedByMe || squad.leaderId === 'dev-me') && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isManager && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setEditingSquadId(squad.id)}
+                        >
+                          Edit Squad
+                        </Button>
+                      )}
+                      <Button variant="primary" size="sm" to={`/squads/${squad.id}`}>
+                        View Squad
+                      </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => openAvatarEditor(squad)}
+                        onClick={() => setLeavingSquadId(squad.id)}
+                        className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
                       >
-                        Team Avatar
+                        Leave
                       </Button>
-                    )}
-                    <Button variant="primary" size="sm" to={`/squads/${squad.id}`}>
-                      {squad.isCreatedByMe ? 'Manage Squad' : 'View Squad'}
-                    </Button>
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* Team Avatar Picker Modal */}
-      <Modal
-        open={Boolean(avatarEditSquad)}
-        onClose={() => setAvatarEditSquad(null)}
-        title={avatarEditSquad ? `Update Avatar — ${avatarEditSquad.name}` : 'Update Team Avatar'}
-        maxWidth="max-w-lg"
-      >
-        <form onSubmit={saveSquadAvatar} className="space-y-4">
-          <SquadAvatarPicker
-            value={draftAvatar}
-            initials={avatarEditSquad?.initials || 'SQ'}
-            onChange={setDraftAvatar}
-          />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setAvatarEditSquad(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm">
-              Save Team Avatar
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <EditSquadModal
+        open={Boolean(editingSquad)}
+        onClose={() => setEditingSquadId(null)}
+        squad={editingSquad}
+        members={editingMembers}
+        isOwner={Boolean(editingSquad?.isCreatedByMe)}
+        userUniversityId={userProfile.universityId}
+        userUniversityName={userProfile.university}
+        onSave={updateSquad}
+      />
+
+      <RolePositionsModal
+        open={Boolean(roleModalSquad)}
+        onClose={() => setRoleModalSquadId(null)}
+        squad={roleModalSquad}
+        onSave={updateSquad}
+      />
+
+      <LeaveSquadModal
+        open={Boolean(leavingSquad)}
+        onClose={() => setLeavingSquadId(null)}
+        squad={leavingSquad}
+        currentUserId={userProfile.id}
+        otherMembers={leavingOtherMembers}
+        onConfirmLeave={leaveSquad}
+      />
     </AppLayout>
   );
 }

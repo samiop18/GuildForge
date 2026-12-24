@@ -1,0 +1,216 @@
+/* ============================================================================
+   DISCOVERY CARDS — UNIFIED AURA CARD UI & SMOOTH POP-OUT HOVER
+   ============================================================================ */
+
+/* Unified Card Shell (Female: Violet/Magenta | Male/Default: Lime Forge Theme) */
+.female-card-shell,
+.male-card-shell {
+  position: relative;
+  border-radius: 1rem;
+  padding: 1.5px;
+  isolation: isolate;
+  transition:
+    transform 680ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.female-card__border,
+.male-card__border {
+  overflow: hidden;
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 1rem;
+}
+
+.female-card__border {
+  background-image: linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.65) -50%,
+    rgba(102, 102, 102, 0.35) 100%
+  );
+}
+
+.male-card__border {
+  background-image: linear-gradient(
+    0deg,
+    rgba(198, 244, 91, 0.55) -50%,
+    rgba(161, 170, 161, 0.2) 100%
+  );
+}
+
+.female-card__border::before,
+.male-card__border::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 220%;
+  height: 11rem;
+  transform: translate(-50%, -50%) rotate(0deg);
+  transform-origin: center;
+  animation: discoveryCardBorderRotate 8s linear infinite;
+}
+
+.female-card__border::before {
+  background-image: linear-gradient(
+    0deg,
+    hsla(0, 0%, 100%, 0) 0%,
+    hsl(277, 95%, 60%) 40%,
+    hsl(277, 95%, 60%) 60%,
+    hsla(0, 0%, 40%, 0) 100%
+  );
+}
+
+.male-card__border::before {
+  background-image: linear-gradient(
+    0deg,
+    rgba(198, 244, 91, 0) 0%,
+    rgba(198, 244, 91, 0.92) 40%,
+    rgba(168, 216, 62, 0.92) 60%,
+    rgba(16, 24, 18, 0) 100%
+  );
+}
+
+@keyframes discoveryCardBorderRotate {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.female-card,
+.male-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: calc(1rem - 1.5px);
+  overflow: hidden;
+}
+
+.female-card {
+  background-color: hsla(240, 15%, 9%, 1);
+  background-image:
+    radial-gradient(at 88% 40%, hsla(240, 15%, 9%, 1) 0px, transparent 85%),
+    radial-gradient(at 49% 30%, hsla(240, 15%, 9%, 1) 0px, transparent 85%),
+    radial-gradient(at 14% 26%, hsla(240, 15%, 9%, 1) 0px, transparent 85%),
+    radial-gradient(at 0% 64%, hsla(263, 93%, 56%, 0.72) 0px, transparent 85%),
+    radial-gradient(at 41% 94%, hsla(284, 100%, 84%, 0.25) 0px, transparent 85%),
+    radial-gradient(at 100% 99%, hsla(306, 100%, 57%, 0.35) 0px, transparent 85%);
+  box-shadow: 0px -16px 24px 0px rgba(255, 255, 255, 0.16) inset;
+}
+
+.male-card {
+  background-color: #0B100D;
+  background-image:
+    radial-gradient(at 88% 40%, #0B100D 0px, transparent 85%),
+    radial-gradient(at 49% 30%, #101812 0px, transparent 85%),
+    radial-gradient(at 14% 26%, #101812 0px, transparent 85%),
+    radial-gradient(at 0% 64%, rgba(168, 216, 62, 0.38) 0px, transparent 85%),
+    radial-gradient(at 41% 94%, rgba(198, 244, 91, 0.22) 0px, transparent 85%),
+    radial-gradient(at 100% 99%, rgba(49, 69, 4, 0.55) 0px, transparent 85%);
+  box-shadow: 0px -16px 24px 0px rgba(198, 244, 91, 0.08) inset;
+}
+
+.female-card-btn {
+  background-image: linear-gradient(
+    0deg,
+    rgba(94, 58, 238, 1) 0%,
+    rgba(197, 107, 240, 1) 100%
+  );
+  color: #ffffff;
+  border: 0;
+  border-radius: 9999px;
+  box-shadow: inset 0 -2px 20px -4px rgba(255, 255, 255, 0.85);
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
+}
+
+.female-card-btn:hover {
+  filter: brightness(1.08);
+}
+
+.male-card-btn {
+  background-image: linear-gradient(
+    0deg,
+    #A8D83E 0%,
+    #C6F45B 100%
+  );
+  color: #050907;
+  border: 0;
+  border-radius: 9999px;
+  box-shadow: inset 0 -2px 16px -4px rgba(255, 255, 255, 0.72);
+  transition:
+    filter 180ms ease,
+    transform 180ms ease;
+}
+
+.male-card-btn:hover {
+  filter: brightness(1.06);
+}
+
+/* ============================================================================
+   SMOOTH & SLOW POP-OUT HOVER EFFECT (NO BACKGROUND BLUR)
+   ============================================================================ */
+
+.discovery-cards-stage {
+  position: relative;
+}
+
+.discovery-card-slot {
+  position: relative;
+  height: 100%;
+  z-index: 1;
+  transition: z-index 680ms linear;
+}
+
+.discovery-card-surface {
+  height: 100%;
+  will-change: transform, box-shadow;
+  transition:
+    transform 680ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .discovery-card-slot:hover {
+    z-index: 40;
+    transition: z-index 0s linear 0s;
+  }
+
+  .discovery-card-slot:hover .dev-match-outer.discovery-card-surface,
+  .discovery-card-slot:hover .male-card-shell.discovery-card-surface {
+    transform: translateY(-10px) scale(1.045);
+    box-shadow:
+      0 32px 72px -12px rgba(0, 0, 0, 0.9),
+      0 0 48px -6px rgba(198, 244, 91, 0.36);
+  }
+
+  .discovery-card-slot:hover .female-card-shell.discovery-card-surface {
+    transform: translateY(-10px) scale(1.045);
+    box-shadow:
+      0 32px 72px -12px rgba(0, 0, 0, 0.9),
+      0 0 54px -6px rgba(197, 107, 240, 0.5);
+  }
+
+  .discovery-card-slot--list:hover .dev-match-outer.discovery-card-surface,
+  .discovery-card-slot--list:hover .male-card-shell.discovery-card-surface {
+    transform: translateY(-6px) scale(1.022);
+    box-shadow:
+      0 28px 64px -12px rgba(0, 0, 0, 0.88),
+      0 0 44px -8px rgba(198, 244, 91, 0.34);
+  }
+
+  .discovery-card-slot--list:hover .female-card-shell.discovery-card-surface {
+    transform: translateY(-6px) scale(1.022);
+    box-shadow:
+      0 28px 64px -12px rgba(0, 0, 0, 0.88),
+      0 0 48px -8px rgba(197, 107, 240, 0.46);
+  }
+}

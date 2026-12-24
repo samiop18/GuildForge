@@ -1,222 +1,594 @@
-const userModel = require('../models/user.model');
-const jwt = require('jsonwebtoken');
-const bcrypt = require('bcrypt');
+import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
+import { AuthSession } from '../models/AuthSession.js';
+import { User } from '../models/User.js';
+import { env } from '../config/environment.js';
+import { buildAuthorizationPayload } from '../middleware/authorization.middleware.js';
+import {
+  buildGitHubAuthorizeUrl,
+  buildGitHubSubdocument,
+  exchangeCodeForToken,
+  fetchGitHubEmails,
+  fetchGitHubUser,
+  generatePkcePair,
+} from '../services/github.service.js';
+import { ApiError } from '../utils/ApiError.js';
+import { sendSuccess } from '../utils/ApiResponse.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { generateToken, getClearCookieOptions, getCookieOptions } from '../utils/generateToken.js';
+import { resolveOrCreateUniversity } from '../utils/universityResolver.js';
+import { serializePrivateUser } from '../utils/userSerializer.js';
 
-require('dotenv').config();
+function sanitizeRedirectPath(rawPath, fallback = '/dashboard') {
+  if (typeof rawPath !== 'string') return fallback;
+  const trimmed = rawPath.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return fallback;
+  return trimmed;
+}
 
-const cookieOptions = {
+function wantsJsonResponse(req) {
+  return (
+    req.query?.format === 'json' ||
+    (req.headers.accept && req.headers.accept.includes('application/json') && !req.headers.accept.includes('text/html'))
+  );
+}
+
+function getOAuthStateCookieOptions() {
+  return {
     httpOnly: true,
-    sameSite: 'strict',
-    secure: process.env.NODE_ENV === 'production',
+    secure: env.isProduction,
+    sameSite: 'lax',
     path: '/',
-};
-
-async function registerUser(req, res) {
-    try {
-        const { name , email , password , gender} = req.body;
-        const isUserExist = await userModel.findOne({
-            email,
-        })
-        if(isUserExist){
-            return res.status(400).json({
-                message : "USER ALREADY EXISTS !!!",
-            })
-        }
-        const hashedPassword = await bcrypt.hash(password , 10);
-        const user = await userModel.create({
-            name,
-            email,
-            password : hashedPassword,
-            
-            gender
-            
-        })
-       
-        const token = jwt.sign({
-            id : user._id,
-
-        },process.env.JWT_SECRET)
-        res.cookie('guildTokens', token, cookieOptions);
-        return res.status(201).json({
-            message : "USER REGISTERED SUCCESSFULLY !!!",
-            user : {
-                name : user.name,
-                email : user.email
-            }
-        })
-
-    }
-    catch (err) {
-        console.log(`REGISTRATION FAILED !!! ${err}`);
-    }
-
+    maxAge: 10 * 60 * 1000,
+  };
 }
 
-async function updateSkillMatrix(req , res){
-    try {
-        const {frontend , backend , aiml , uiux , devops , vibeCoding , university , githubId} = req.body;
-        
-        const user = await userModel.findByIdAndUpdate(req.user._id , {
-            university : university,
-            githubId : githubId,
-            skillMatrix : {
-                frontend : frontend,
-                backend : backend,
-                aiml : aiml,
-                uiux : uiux,
-                devops : devops,
-                vibeCoding : vibeCoding
-            }
-        },{
-            new : true,
-            runValidators: true,
-        })
-        return res.status(200).json({
-            sucess : true,
-            message : "SKILL MATRIX UPDATED SUCCESSFULLY !!!",
-            name : user.name,
-            githubId,
-            university,
-            skillMatrix: user.skillMatrix
-        })
-    } catch(err){
-        return res.status(400).json({
-            sucess : false,
-            message : "FAILED TO UPDATE SKILL MATRIX",
-        })
-    }
+function getClearOAuthStateCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: env.isProduction,
+    sameSite: 'lax',
+    path: '/',
+  };
 }
 
-async function loginUser(req, res) {
-    const { email , password } = req.body;
+async function generateUniqueUsername(preferredLogin) {
+  const base =
+    preferredLogin
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 28) || 'builder';
 
-    const isUserExist = await userModel.findOne({
-        email
-    }).select('+password');
+  const safeBase = base.length >= 3 ? base : `${base}_dev`;
+  let candidate = safeBase;
+  let attempt = 0;
 
-    if(!isUserExist) {
-        return res.status(400).json({
-            message : "USER DOES NOT EXISTS !!!",
-        })
-    }
-    const isPasswordValid = await bcrypt.compare(password , isUserExist.password);
-    if(!isPasswordValid){
-        return res.status(400).json({
-            message : "INVALID PASSWORD !!!",
-        })
-    }
+  while (await User.exists({ username: candidate })) {
+    attempt += 1;
+    const suffix = crypto.randomBytes(2).toString('hex');
+    candidate = `${safeBase.slice(0, 30)}_${suffix}`;
+    if (attempt > 10) break;
+  }
 
-    const user = isUserExist;
-    const token = jwt.sign({
-        id : user._id,
-    },process.env.JWT_SECRET)
-    res.cookie('guildTokens', token, cookieOptions);
-
-    return res.status(200).json({
-        message : "USER LOGGED IN SUCCESSFULLY !!!",
-        user : {
-            name : user.name,
-            email : user.email,
-            githubId : user.githubId,
-            university : user.university,
-            gender : user.gender
-        }
-    })
+  return candidate;
 }
 
-const mapQueryToMatrixField = (query) => {
-  const normalized = query.toLowerCase().trim();
+function resolveVerifiedGitHubEmail(ghUser, emails) {
+  if (Array.isArray(emails) && emails.length > 0) {
+    const primaryVerified = emails.find((e) => e.verified && e.primary && e.email);
+    if (primaryVerified) return primaryVerified.email.toLowerCase();
 
-  // Regex checks for common domain variations
-  if (/front\s*end|ui|client/i.test(normalized)) return 'frontend';
-  if (/back\s*end|server|api/i.test(normalized)) return 'backend';
-  if (/ai|ml|machine\s*learning|data\s*science/i.test(normalized)) return 'aiml';
-  if (/ux|design|figma/i.test(normalized)) return 'uiux';
-  if (/cloud|devops|aws|docker|kubernetes/i.test(normalized)) return 'devops';
+    const anyVerified = emails.find((e) => e.verified && e.email);
+    if (anyVerified) return anyVerified.email.toLowerCase();
+  }
 
-  // Fallback: return as-is if it matches an exact key
-  return normalized;
-};
+  // Only trust ghUser.email if emails endpoint was empty AND email wasn't unverified in list
+  if (emails.length === 0 && ghUser.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ghUser.email)) {
+    return ghUser.email.toLowerCase();
+  }
 
-async function getUsersByRole(req , res){
-    try {
-    const { role } = req.query;
+  return null;
+}
 
-    if (!role) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please provide a role search term (e.g., ?role=Frontend dev)',
-      });
+function redirectToFrontend(res, path, params = {}) {
+  const base = env.frontendUrl || env.corsOrigins[0] || 'http://localhost:5173';
+  const url = new URL(path, base);
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') {
+      url.searchParams.set(k, String(v));
     }
+  }
+  return res.redirect(url.toString());
+}
 
-    // Map flexible user input (e.g., "Frontend dev") to schema field ("frontend")
-    const matchedField = mapQueryToMatrixField(role);
-    const validFields = ['frontend', 'backend', 'aiml', 'uiux', 'devops'];
+async function issueAuthSession(req, res, user, authMethod = 'password') {
+  const issuedAt = new Date();
+  const expiresAt = new Date(issuedAt.getTime() + env.sessionTtlMs);
+  const rawAgent = (req.get('user-agent') || '').toString().slice(0, 256);
+  const ipAddress = (req.ip || '').toString().slice(0, 100);
 
-    // Check if the mapped role exists in our matrix
-    if (!validFields.includes(matchedField)) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid role search term. Valid domains are: ${validFields.join(', ')}`,
-      });
-    }
+  const authSession = await AuthSession.create({
+    userId: user._id,
+    tokenVersion: user.tokenVersion ?? 0,
+    role: user.role || 'user',
+    authMethod,
+    userAgent: rawAgent,
+    ipAddress,
+    issuedAt,
+    lastActiveAt: issuedAt,
+    expiresAt,
+  });
 
-    const fieldPath = `skillMatrix.${matchedField}`;
+  const token = generateToken(user, authSession.sessionId);
+  res.set('Cache-Control', 'no-store');
+  res.cookie(env.cookieName, token, getCookieOptions(expiresAt));
 
-    // Query MongoDB and sort in Descending order (-1)
-    const users = await userModel.find({
-      [fieldPath]: { $gt: 0 },
-    })
-      .select('name email university skillMatrix githubId')
-      .sort({ [fieldPath]: -1 });
+  return buildAuthorizationPayload(user, authSession);
+}
 
-    return res.status(200).json({
-      success: true,
-      searchTerm: role,
-      mappedRole: matchedField,
-      count: users.length,
-      data: users,
+export const registerUser = asyncHandler(async (req, res) => {
+  const { fullName, name, username, email, password, githubId, universityId, university, gender } =
+    req.body;
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedUsername = username.trim().toLowerCase();
+  const resolvedFullName = (fullName ?? name).trim();
+
+  const existingEmail = await User.findOne({ email: normalizedEmail });
+  if (existingEmail) {
+    throw new ApiError(409, 'An account with this email already exists.');
+  }
+
+  const existingUsername = await User.findOne({ username: normalizedUsername });
+  if (existingUsername) {
+    throw new ApiError(409, 'This username is already taken.');
+  }
+
+  const userPayload = {
+    fullName: resolvedFullName,
+    name: resolvedFullName,
+    username: normalizedUsername,
+    email: normalizedEmail,
+    password,
+    role: 'user',
+  };
+
+  if (githubId && typeof githubId === 'string' && githubId.trim()) {
+    userPayload.githubId = githubId.trim();
+  }
+  if (universityId || (university && typeof university === 'string' && university.trim())) {
+    const resolvedUniversity = await resolveOrCreateUniversity({
+      universityId,
+      universityName: university,
     });
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Server error while searching users by role',
-      error: error.message,
+    if (resolvedUniversity) {
+      userPayload.universityId = resolvedUniversity._id;
+      userPayload.university = resolvedUniversity.name;
+    }
+  }
+  if (gender && ['male', 'female', 'others'].includes(gender)) {
+    userPayload.gender = gender;
+  }
+
+  const user = await User.create(userPayload);
+  const authorization = await issueAuthSession(req, res, user, 'register');
+
+  return sendSuccess(res, 201, 'Account registered successfully.', {
+    user: serializePrivateUser(user),
+    authorization,
+  });
+});
+
+export const loginUser = asyncHandler(async (req, res) => {
+  const { identifier, email, username, password } = req.body;
+  const rawIdentifier = (identifier ?? email ?? username ?? '').toString().trim().toLowerCase();
+
+  const query = rawIdentifier.includes('@')
+    ? { email: rawIdentifier }
+    : { $or: [{ username: rawIdentifier }, { email: rawIdentifier }] };
+
+  const user = await User.findOne(query).select('+password');
+
+  if (!user || !(await user.comparePassword(password))) {
+    throw new ApiError(401, 'Invalid email/username or password.');
+  }
+
+  if (user.isActive === false) {
+    throw new ApiError(403, 'This account has been deactivated.');
+  }
+
+  const authorization = await issueAuthSession(req, res, user, 'password');
+
+  return sendSuccess(res, 200, 'Signed in successfully.', {
+    user: serializePrivateUser(user),
+    authorization,
+  });
+});
+
+export const logoutUser = asyncHandler(async (req, res) => {
+  const now = new Date();
+  if (req.authSession?._id) {
+    await AuthSession.updateOne({ _id: req.authSession._id }, { $set: { revokedAt: now } });
+  } else if (req.user?._id) {
+    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+  }
+
+  res.set('Cache-Control', 'no-store');
+  res.cookie(env.cookieName, '', {
+    ...getCookieOptions(new Date(0)),
+    maxAge: 0,
+    expires: new Date(0),
+  });
+  res.clearCookie(env.cookieName, getClearCookieOptions());
+  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions());
+
+  return sendSuccess(res, 200, 'Logged out successfully.', null);
+});
+
+export const logoutAllSessions = asyncHandler(async (req, res) => {
+  const now = new Date();
+  await Promise.all([
+    AuthSession.updateMany(
+      { userId: req.user._id, revokedAt: null },
+      { $set: { revokedAt: now } }
+    ),
+    User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } }),
+  ]);
+
+  res.set('Cache-Control', 'no-store');
+  res.cookie(env.cookieName, '', {
+    ...getCookieOptions(new Date(0)),
+    maxAge: 0,
+    expires: new Date(0),
+  });
+  res.clearCookie(env.cookieName, getClearCookieOptions());
+  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions());
+
+  return sendSuccess(res, 200, 'Logged out from all devices.', null);
+});
+
+export const listMySessions = asyncHandler(async (req, res) => {
+  const now = new Date();
+  const activeSessions = await AuthSession.find({
+    userId: req.user._id,
+    revokedAt: null,
+    expiresAt: { $gt: now },
+  })
+    .sort({ lastActiveAt: -1 })
+    .lean();
+
+  const currentSessionId = req.authSession?.sessionId || null;
+
+  return sendSuccess(res, 200, 'Active authorizations retrieved.', {
+    sessions: activeSessions.map((s) => ({
+      sessionId: s.sessionId,
+      authMethod: s.authMethod || 'password',
+      userAgent: s.userAgent || 'Browser',
+      issuedAt: s.issuedAt,
+      lastActiveAt: s.lastActiveAt,
+      expiresAt: s.expiresAt,
+      remainingMs: Math.max(0, new Date(s.expiresAt).getTime() - now.getTime()),
+      isCurrent: Boolean(currentSessionId && s.sessionId === currentSessionId),
+    })),
+  });
+});
+
+export const revokeSessionById = asyncHandler(async (req, res) => {
+  const { sessionId } = req.params;
+  const session = await AuthSession.findOne({
+    sessionId,
+    userId: req.user._id,
+    revokedAt: null,
+  });
+
+  if (!session) {
+    throw new ApiError(404, 'Active session not found.');
+  }
+
+  session.revokedAt = new Date();
+  await session.save();
+
+  const revokedCurrent = req.authSession?.sessionId === session.sessionId;
+  if (revokedCurrent) {
+    res.clearCookie(env.cookieName, getClearCookieOptions());
+  }
+
+  return sendSuccess(res, 200, 'Authorization revoked.', {
+    sessionId: session.sessionId,
+    revokedCurrent,
+  });
+});
+
+export const getCurrentUser = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const safeUser = serializePrivateUser({
+    ...req.user.toObject(),
+    _hasPassword: Boolean(req.user._hasPassword),
+  });
+
+  return sendSuccess(res, 200, 'Current user retrieved.', {
+    user: safeUser,
+    authorization: buildAuthorizationPayload(
+      req.user,
+      req.authSession,
+      req.authFallbackExpiresAt
+    ),
+  });
+});
+
+export const forgotPassword = asyncHandler(async (req, res) => {
+  const normalizedEmail = req.body.email.trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail });
+
+  if (user && user.isActive !== false) {
+    user.createPasswordResetToken();
+    await user.save({ validateBeforeSave: false });
+  }
+
+  return sendSuccess(
+    res,
+    200,
+    'If an account with that email exists, a password reset token has been generated. Email delivery is not configured in this environment.',
+    null
+  );
+});
+
+export const resetPassword = asyncHandler(async (req, res) => {
+  const { token, password } = req.body;
+  const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
+
+  const user = await User.findOne({
+    passwordResetTokenHash: tokenHash,
+    passwordResetExpiresAt: { $gt: new Date() },
+  }).select('+password +passwordResetTokenHash +passwordResetExpiresAt');
+
+  if (!user) {
+    throw new ApiError(400, 'Password reset token is invalid or has expired.');
+  }
+
+  user.password = password;
+  user.passwordResetTokenHash = undefined;
+  user.passwordResetExpiresAt = undefined;
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+  await user.save();
+
+  res.clearCookie(env.cookieName, getClearCookieOptions());
+
+  return sendSuccess(
+    res,
+    200,
+    'Password updated successfully. Please sign in with your new password.',
+    null
+  );
+});
+
+export const initiateGitHubOAuth = asyncHandler(async (req, res) => {
+  const mode = req.query?.mode === 'connect' ? 'connect' : 'login';
+  if (mode === 'connect' && !req.user) {
+    throw new ApiError(401, 'Please sign in before connecting a GitHub account.');
+  }
+
+  const defaultRedirect = mode === 'connect' ? '/profile' : '/dashboard';
+  const redirectPath = sanitizeRedirectPath(req.query?.redirect, defaultRedirect);
+  const state = crypto.randomBytes(32).toString('hex');
+  const { codeVerifier, codeChallenge } = generatePkcePair();
+
+  const stateToken = jwt.sign(
+    {
+      state,
+      codeVerifier,
+      mode,
+      userId: mode === 'connect' ? req.user._id.toString() : null,
+      redirectPath,
+    },
+    env.jwtSecret,
+    { expiresIn: '10m' }
+  );
+
+  res.cookie(env.oauthCookieName, stateToken, getOAuthStateCookieOptions());
+
+  const authorizeUrl = buildGitHubAuthorizeUrl({ state, codeChallenge });
+
+  if (wantsJsonResponse(req)) {
+    return sendSuccess(res, 200, 'GitHub OAuth authorization URL generated.', {
+      authorizeUrl,
+      state,
     });
   }
-}
 
-async function getAllUsers(req , res){
-    try {
-        const users = await userModel.find()
-        .select('name email university skillMatrix githubId')
-        .sort({name : -1});
+  return res.redirect(authorizeUrl);
+});
 
-        return res.status(200).json({
-            sucess : true,
-            count : users.length,
-            data : users,
-        })
-    } catch(err){
-        return res.status(500).json({
-            success : false,
-            message : 'Failed to fetch all users',
-            error : err,
-        })
+export const handleGitHubCallback = asyncHandler(async (req, res) => {
+  const { code, state, error: oauthError, error_description: oauthErrorDesc } = req.query || {};
+  const rawStateCookie = req.cookies?.[env.oauthCookieName];
+  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions());
+
+  const jsonMode = wantsJsonResponse(req);
+
+  const failOAuth = (statusCode, errorCode, message, targetPath = '/login') => {
+    if (jsonMode) {
+      throw new ApiError(statusCode, message, [{ code: errorCode, message }]);
     }
-}
+    return redirectToFrontend(res, targetPath, { oauthError: message });
+  };
 
-async function logoutUser(req,res){
-    const token = req.cookies.guildTokens;
-    if(!token){
-        return res.status(400).json({
-            message : "USER NOT LOGGED IN !!!",
-        })
+  if (oauthError) {
+    return failOAuth(400, 'github_oauth_denied', oauthErrorDesc || 'GitHub authorization cancelled.');
+  }
+
+  if (!rawStateCookie || !state) {
+    return failOAuth(401, 'invalid_oauth_state', 'Invalid or missing OAuth state.');
+  }
+
+  let statePayload;
+  try {
+    statePayload = jwt.verify(rawStateCookie, env.jwtSecret);
+  } catch {
+    return failOAuth(401, 'expired_oauth_state', 'OAuth state expired. Please try again.');
+  }
+
+  const expectedBuf = Buffer.from(String(statePayload.state || ''));
+  const actualBuf = Buffer.from(String(state || ''));
+  if (
+    expectedBuf.length === 0 ||
+    expectedBuf.length !== actualBuf.length ||
+    !crypto.timingSafeEqual(expectedBuf, actualBuf)
+  ) {
+    return failOAuth(401, 'state_mismatch', 'OAuth state validation failed.');
+  }
+
+  const failurePath = statePayload.mode === 'connect' ? '/profile' : '/login';
+
+  if (!code || typeof code !== 'string') {
+    return failOAuth(400, 'missing_code', 'Missing GitHub authorization code.', failurePath);
+  }
+
+  let accessToken;
+  let ghUser;
+  let ghEmails;
+  try {
+    accessToken = await exchangeCodeForToken({
+      code,
+      codeVerifier: statePayload.codeVerifier,
+    });
+    ghUser = await fetchGitHubUser(accessToken);
+    ghEmails = await fetchGitHubEmails(accessToken);
+  } catch (err) {
+    return failOAuth(
+      err.statusCode || 502,
+      'github_api_error',
+      err.message || 'GitHub authentication failed.',
+      failurePath
+    );
+  }
+
+  const ghId = String(ghUser.id);
+
+  // Scenario A: Connecting GitHub to an already authenticated GuildForge account
+  if (statePayload.mode === 'connect') {
+    if (!req.user || !statePayload.userId || req.user._id.toString() !== statePayload.userId) {
+      return failOAuth(
+        401,
+        'auth_mismatch',
+        'Please stay signed in to your GuildForge account to link GitHub.',
+        '/profile'
+      );
     }
-    res.clearCookie('guildTokens', cookieOptions);
-    return res.status(200).json({
-        message : "USER LOGGED OUT SUCCESSFULLY !!!",
-    })
-}
 
-module.exports = { registerUser , loginUser , logoutUser , updateSkillMatrix ,getUsersByRole,getAllUsers};
+    const existingOwner = await User.findOne({
+      $or: [{ 'github.id': ghId }, { githubId: ghId }],
+      _id: { $ne: req.user._id },
+    });
+
+    if (existingOwner) {
+      return failOAuth(
+        409,
+        'github_already_linked',
+        'This GitHub account is already linked to another GuildForge account.',
+        '/profile'
+      );
+    }
+
+    const targetUser = await User.findById(req.user._id).select('+password');
+    targetUser.githubId = ghId;
+    targetUser.github = buildGitHubSubdocument(ghUser, accessToken, targetUser.github?.connectedAt);
+    if (!targetUser.avatar) targetUser.avatar = ghUser.avatar_url || '';
+    if (!targetUser.bio && ghUser.bio) targetUser.bio = ghUser.bio;
+    if (!targetUser.location && ghUser.location) targetUser.location = ghUser.location;
+    await targetUser.save();
+
+    if (jsonMode) {
+      return sendSuccess(res, 200, 'GitHub account connected successfully.', {
+        user: serializePrivateUser({
+          ...targetUser.toObject(),
+          _hasPassword: Boolean(targetUser.password),
+        }),
+      });
+    }
+
+    return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/profile'), {
+      github: 'connected',
+    });
+  }
+
+  // Scenario B: Existing developer logging in via GitHub ID
+  let user = await User.findOne({
+    $or: [{ 'github.id': ghId }, { githubId: ghId }],
+  }).select('+password');
+
+  if (user) {
+    if (user.isActive === false) {
+      return failOAuth(403, 'account_deactivated', 'This account has been deactivated.');
+    }
+
+    user.githubId = ghId;
+    user.github = buildGitHubSubdocument(ghUser, accessToken, user.github?.connectedAt);
+    await user.save();
+
+    const authorization = await issueAuthSession(req, res, user, 'github');
+
+    if (jsonMode) {
+      return sendSuccess(res, 200, 'Signed in with GitHub.', {
+        user: serializePrivateUser({
+          ...user.toObject(),
+          _hasPassword: Boolean(user.password),
+        }),
+        authorization,
+      });
+    }
+
+    return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'));
+  }
+
+  // Scenario C: New account via GitHub — verify email strictly and never auto-link to existing password account
+  const verifiedEmail = resolveVerifiedGitHubEmail(ghUser, ghEmails);
+  if (!verifiedEmail) {
+    return failOAuth(
+      400,
+      'verified_email_required',
+      'GitHub account must have a verified email address to create a GuildForge account.'
+    );
+  }
+
+  const emailOwner = await User.findOne({ email: verifiedEmail });
+  if (emailOwner) {
+    return failOAuth(
+      409,
+      'account_link_required',
+      'An account with this email already exists. Sign in with your password first, then connect GitHub from your profile.'
+    );
+  }
+
+  const uniqueUsername = await generateUniqueUsername(ghUser.login);
+  const resolvedName = (ghUser.name || ghUser.login || 'GuildForge Builder').trim().slice(0, 80);
+
+  user = await User.create({
+    fullName: resolvedName,
+    name: resolvedName,
+    username: uniqueUsername,
+    email: verifiedEmail,
+    avatar: ghUser.avatar_url || '',
+    bio: (ghUser.bio || '').slice(0, 500),
+    location: (ghUser.location || '').slice(0, 100),
+    githubId: ghId,
+    github: buildGitHubSubdocument(ghUser, accessToken),
+    isVerified: true,
+    role: 'user',
+  });
+
+  const authorization = await issueAuthSession(req, res, user, 'github');
+
+  if (jsonMode) {
+    return sendSuccess(res, 201, 'Account created and signed in with GitHub.', {
+      user: serializePrivateUser({
+        ...user.toObject(),
+        _hasPassword: false,
+      }),
+      authorization,
+    });
+  }
+
+  return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'));
+});

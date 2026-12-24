@@ -9,6 +9,7 @@ import {
 import { SkillRadarChart } from '../components/skills/SkillRadarChart';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
+import { OrbitSpinner } from '../components/common/Loaders';
 import { CloseIcon, SparkIcon } from '../components/common/Icons';
 
 export function SkillMatrixPage() {
@@ -17,6 +18,7 @@ export function SkillMatrixPage() {
   const [technologies, setTechnologies] = useState(() => ({ ...userProfile.technologies }));
   const [activeDim, setActiveDim] = useState('Frontend');
   const [newTechInputs, setNewTechInputs] = useState({});
+  const [saving, setSaving] = useState(false);
 
   const summary = useMemo(() => {
     const entries = SKILL_KEYS.map((key) => ({ key, score: skills[key] || 0 }));
@@ -52,8 +54,15 @@ export function SkillMatrixPage() {
     }));
   }
 
-  function handleSave() {
-    updateSkillMatrix(skills, technologies);
+  async function handleSave() {
+    setSaving(true);
+    try {
+      await updateSkillMatrix(skills, technologies);
+    } catch (err) {
+      addToast(err.message || 'Failed to save skill matrix.', 'neutral');
+    } finally {
+      setSaving(false);
+    }
   }
 
   function handleReset() {
@@ -90,8 +99,15 @@ export function SkillMatrixPage() {
             <Button variant="secondary" size="sm" to="/profile">
               Preview Profile
             </Button>
-            <Button variant="primary" size="sm" onClick={handleSave}>
-              Save Skill Matrix
+            <Button variant="primary" size="sm" onClick={handleSave} disabled={saving}>
+              {saving ? (
+                <span className="inline-flex items-center gap-2">
+                  <OrbitSpinner size="xs" tone="dark" />
+                  <span>Saving...</span>
+                </span>
+              ) : (
+                'Save Skill Matrix'
+              )}
             </Button>
           </div>
         </section>

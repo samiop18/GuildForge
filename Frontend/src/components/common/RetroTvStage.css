@@ -14,6 +14,9 @@
   .nf-stage {
     font-size: 15px;
   }
+  .nf-stage.nf-stage--compact {
+    font-size: 13px;
+  }
 }
 
 .nf-stage .main_wrapper {
@@ -23,6 +26,10 @@
   width: 30em;
   height: 27em;
   position: relative;
+}
+
+.nf-stage.nf-stage--compact .main_wrapper {
+  height: 23.5em;
 }
 
 .nf-stage .main {
@@ -147,8 +154,9 @@
 .nf-stage .notfound_text {
   background-color: #050907;
   border: 1px solid rgba(198, 244, 91, 0.45);
-  padding: 0.15em 0.45em;
-  font-size: 0.72em;
+  padding: 0.16em 0.5em;
+  font-size: 0.65em;
+  white-space: nowrap;
   color: #c6f45b;
   letter-spacing: 0.08em;
   border-radius: 5px;

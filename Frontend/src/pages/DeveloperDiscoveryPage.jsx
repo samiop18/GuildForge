@@ -1,437 +1,852 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
-import { useGuildForge, calculateCompatibility } from '../context/GuildForgeContext';
+import { useGuildForge } from '../context/GuildForgeContext';
 import { SKILL_KEYS } from '../data/skillDimensions';
 import { DeveloperCard } from '../components/discovery/DeveloperCard';
 import { Button } from '../components/common/Button';
 import { Badge } from '../components/common/Badge';
-import { SearchIcon } from '../components/common/Icons';
+import { ForgeLoadingPanel } from '../components/common/Loaders';
+import {
+  SearchIcon,
+  FilterIcon,
+  GridViewIcon,
+  ListViewIcon,
+  MaleIcon,
+  FemaleIcon,
+  ChevronDownIcon,
+  CloseIcon,
+} from '../components/common/Icons';
+import { discoveryService } from '../services/discovery.service';
+import { universityService } from '../services/university.service';
+import { mapApiUserToUi } from '../utils/mappers';
 
-const EXPERIENCE_ORDER = { Expert: 4, Advanced: 3, Intermediate: 2, Beginner: 1 };
+const PAGE_SIZE = 9;
+
+const ROLE_OPTIONS = [
+  'All',
+  'Frontend Engineer',
+  'Backend Architect',
+  'AI/ML Engineer',
+  'UI/UX Designer',
+  'DevOps Engineer',
+  'AI-Native Builder',
+  'Full-Stack Developer',
+  'Mobile Developer',
+];
+
+const GENDER_OPTIONS = [
+  { value: 'all', label: 'Not Required' },
+  { value: 'male', label: 'Male' },
+  { value: 'female', label: 'Female' },
+];
+
+const TECH_STACK_PRESETS = [
+  'React',
+  'Node.js',
+  'Python',
+  'TypeScript',
+  'Tailwind CSS',
+  'Next.js',
+  'Docker',
+  'MongoDB',
+  'PyTorch',
+  'Figma',
+];
+
+const INITIAL_SKILL_MINS = {
+  Frontend: 0,
+  Backend: 0,
+  'AI/ML': 0,
+  'UI/UX': 0,
+  DevOps: 0,
+  'Vibe Coding': 0,
+};
 
 export function DeveloperDiscoveryPage() {
-  const { userProfile, developers, connectedDevIds, toggleConnection } = useGuildForge();
+  const { userProfile, connectedDevIds, toggleConnection } = useGuildForge();
 
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [viewMode, setViewMode] = useState('grid');
-  const [sortBy, setSortBy] = useState('best_match');
-  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const [selectedSkills, setSelectedSkills] = useState([]);
-  const [minProficiency, setMinProficiency] = useState(0);
-  const [specialization, setSpecialization] = useState('All');
-  const [technology, setTechnology] = useState('All');
-  const [experience, setExperience] = useState('All');
-  const [availability, setAvailability] = useState('All');
-  const [hackathonOnly, setHackathonOnly] = useState(false);
-  const [projectInterest, setProjectInterest] = useState('All');
+  // 1. Role
+  const [selectedRole, setSelectedRole] = useState('All');
+  // 2. Gender (male, female, or not required)
+  const [gender, setGender] = useState('all');
+  // 3. Universities (multiple, single, or any when empty)
+  const [universityList, setUniversityList] = useState([]);
+  const [selectedUniversities, setSelectedUniversities] = useState([]);
+  const [uniDropdownOpen, setUniDropdownOpen] = useState(false);
+  const [uniSearch, setUniSearch] = useState('');
+  const uniDropdownRef = useRef(null);
+  // 4. Manual 6-axis skill bars
+  const [skillMins, setSkillMins] = useState(INITIAL_SKILL_MINS);
+  // 5. Required tech stacks
+  const [techStacks, setTechStacks] = useState([]);
+  const [techInput, setTechInput] = useState('');
+  // 6. Sort by
+  const [sortBy, setSortBy] = useState('match');
 
-  const allSpecializations = useMemo(
-    () => ['All', ...new Set(developers.map((d) => d.primarySpecialization))],
-    [developers]
+  const [page, setPage] = useState(1);
+  const [developers, setDevelopers] = useState([]);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    totalResults: 0,
+    totalPages: 1,
+  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    universityService
+      .listUniversities('', 100)
+      .then((res) => {
+        if (!active) return;
+        setUniversityList(res.data?.universities || []);
+      })
+      .catch(() => {
+        // Ignore silent preload failure; user can still search via search bar
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleOutside(event) {
+      if (uniDropdownRef.current && !uniDropdownRef.current.contains(event.target)) {
+        setUniDropdownOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const fetchDevelopers = useCallback(
+    async (signal) => {
+      await Promise.resolve();
+      if (signal?.aborted) return;
+      setLoading(true);
+      setError('');
+      try {
+        const res = await discoveryService.listDevelopers(
+          {
+            q: debouncedSearch.trim(),
+            role: selectedRole === 'All' ? '' : selectedRole,
+            gender: gender === 'all' ? '' : gender,
+            universityIds: selectedUniversities.map((u) => u.id).filter(Boolean),
+            universities: selectedUniversities.map((u) => u.name).filter(Boolean),
+            minFrontend: skillMins.Frontend > 0 ? skillMins.Frontend : '',
+            minBackend: skillMins.Backend > 0 ? skillMins.Backend : '',
+            minAiMl: skillMins['AI/ML'] > 0 ? skillMins['AI/ML'] : '',
+            minUiUx: skillMins['UI/UX'] > 0 ? skillMins['UI/UX'] : '',
+            minDevOps: skillMins.DevOps > 0 ? skillMins.DevOps : '',
+            minVibeCoding: skillMins['Vibe Coding'] > 0 ? skillMins['Vibe Coding'] : '',
+            techStacks,
+            sort: sortBy,
+            excludeSelf: 'true',
+            page,
+            limit: PAGE_SIZE,
+          },
+          { signal }
+        );
+
+        setDevelopers((res.data?.developers || []).map(mapApiUserToUi));
+        if (res.data?.pagination) {
+          setPagination(res.data.pagination);
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        setError(err.message || 'Failed to load developers.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      debouncedSearch,
+      selectedRole,
+      gender,
+      selectedUniversities,
+      skillMins,
+      techStacks,
+      sortBy,
+      page,
+    ]
   );
 
-  const allTechnologies = useMemo(
-    () => ['All', ...new Set(developers.flatMap((d) => Object.values(d.technologies || {}).flat()))],
-    [developers]
-  );
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchDevelopers(controller.signal);
+    return () => controller.abort();
+  }, [fetchDevelopers]);
 
-  const allCategories = useMemo(
-    () => ['All', ...new Set(developers.flatMap((d) => d.preferredCategories || []))],
-    [developers]
-  );
+  function toggleUniversity(uni) {
+    setPage(1);
+    setSelectedUniversities((prev) => {
+      const exists = prev.some((item) => item.id === uni.id || item.name === uni.name);
+      return exists
+        ? prev.filter((item) => item.id !== uni.id && item.name !== uni.name)
+        : [...prev, uni];
+    });
+  }
 
-  function toggleSkillFilter(skill) {
-    setSelectedSkills((prev) =>
-      prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill]
-    );
+  function handleSkillMinChange(axis, value) {
+    setPage(1);
+    setSkillMins((prev) => ({
+      ...prev,
+      [axis]: Number(value) || 0,
+    }));
+  }
+
+  function toggleTechStack(stack) {
+    const normalized = stack.trim();
+    if (!normalized) return;
+    setPage(1);
+    setTechStacks((prev) => {
+      const exists = prev.some((s) => s.toLowerCase() === normalized.toLowerCase());
+      return exists
+        ? prev.filter((s) => s.toLowerCase() !== normalized.toLowerCase())
+        : [...prev, normalized];
+    });
+  }
+
+  function handleAddCustomTech(event) {
+    if (event) event.preventDefault();
+    const parts = techInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+
+    setPage(1);
+    setTechStacks((prev) => {
+      const next = [...prev];
+      for (const p of parts) {
+        if (!next.some((existing) => existing.toLowerCase() === p.toLowerCase())) {
+          next.push(p);
+        }
+      }
+      return next;
+    });
+    setTechInput('');
   }
 
   function clearAllFilters() {
     setSearch('');
-    setSelectedSkills([]);
-    setMinProficiency(0);
-    setSpecialization('All');
-    setTechnology('All');
-    setExperience('All');
-    setAvailability('All');
-    setHackathonOnly(false);
-    setProjectInterest('All');
+    setDebouncedSearch('');
+    setSelectedRole('All');
+    setGender('all');
+    setSelectedUniversities([]);
+    setUniSearch('');
+    setSkillMins(INITIAL_SKILL_MINS);
+    setTechStacks([]);
+    setTechInput('');
+    setSortBy('match');
+    setPage(1);
   }
 
-  const enrichedDevelopers = useMemo(() => {
-    const q = search.trim().toLowerCase();
+  const adjustedSkillCount = Object.values(skillMins).filter((v) => v > 0).length;
+  const activeFilterCount =
+    (selectedRole !== 'All' ? 1 : 0) +
+    (gender !== 'all' ? 1 : 0) +
+    selectedUniversities.length +
+    adjustedSkillCount +
+    techStacks.length +
+    (sortBy !== 'match' ? 1 : 0);
 
-    const filtered = developers
-      .map((dev) => ({
-        dev,
-        compatibility: calculateCompatibility(userProfile.skills, dev.skills),
-      }))
-      .filter(({ dev }) => {
-        if (q) {
-          const flatTech = Object.values(dev.technologies || {}).flat().join(' ').toLowerCase();
-          const haystack = `${dev.fullName} ${dev.username} ${dev.primarySpecialization} ${dev.intro} ${flatTech}`.toLowerCase();
-          if (!haystack.includes(q)) return false;
-        }
-        if (specialization !== 'All' && dev.primarySpecialization !== specialization) return false;
-        if (experience !== 'All' && dev.experienceLevel !== experience) return false;
-        if (availability !== 'All' && dev.availability !== availability) return false;
-        if (hackathonOnly && !dev.hackathonInterest) return false;
-        if (
-          projectInterest !== 'All' &&
-          !(dev.preferredCategories || []).includes(projectInterest)
-        ) {
-          return false;
-        }
-        if (technology !== 'All') {
-          const techs = Object.values(dev.technologies || {}).flat();
-          if (!techs.includes(technology)) return false;
-        }
-        if (selectedSkills.length > 0) {
-          const matchesAll = selectedSkills.every(
-            (sk) => (dev.skills?.[sk] || 0) >= Math.max(6, minProficiency)
-          );
-          if (!matchesAll) return false;
-        } else if (minProficiency > 0) {
-          const maxScore = Math.max(...Object.values(dev.skills || {}));
-          if (maxScore < minProficiency) return false;
-        }
-        return true;
-      });
-
-    return filtered.sort((a, b) => {
-      if (sortBy === 'best_match') return b.compatibility - a.compatibility;
-      if (sortBy === 'recently_active') return a.dev.recentlyActiveRank - b.dev.recentlyActiveRank;
-      if (sortBy === 'experience') {
-        return (
-          (EXPERIENCE_ORDER[b.dev.experienceLevel] || 0) -
-          (EXPERIENCE_ORDER[a.dev.experienceLevel] || 0)
-        );
-      }
-      // most_relevant: prioritize availability + compatibility
-      const aAvail = a.dev.availability === 'Available' ? 5 : 0;
-      const bAvail = b.dev.availability === 'Available' ? 5 : 0;
-      return b.compatibility + bAvail - (a.compatibility + aAvail);
-    });
-  }, [
-    developers,
-    userProfile.skills,
-    search,
-    specialization,
-    experience,
-    availability,
-    hackathonOnly,
-    projectInterest,
-    technology,
-    selectedSkills,
-    minProficiency,
-    sortBy,
-  ]);
+  const filteredUniversityOptions = universityList.filter((uni) => {
+    const q = uniSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      uni.name.toLowerCase().includes(q) ||
+      (uni.shortName || '').toLowerCase().includes(q) ||
+      (uni.domain || '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <AppLayout pageTitle="Discover Developers" searchQuery={search} onSearchChange={setSearch}>
-      <div className="space-y-6">
-        {/* Workflow Switcher + Header */}
-        <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#101812] border border-white/10 mb-4">
-              <Link
-                to="/discovery"
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[#C6F45B] text-[#050907]"
-              >
-                Discover Developers
-              </Link>
-              <Link
-                to="/discovery/teams"
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#A1AAA1] hover:text-[#F5F7F2]"
-              >
-                Find Your Squad
-              </Link>
-            </div>
+      <div className="space-y-7">
+        {/* Centered Navigation Switcher & Header */}
+        <section className="flex flex-col items-center text-center space-y-4 pt-1">
+          <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-[#101812] border border-white/10 shadow-lg">
+            <Link
+              to="/discovery"
+              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-[#C6F45B] text-[#050907] shadow-[0_0_20px_-6px_rgba(198,244,91,0.65)]"
+            >
+              Discover Developers
+            </Link>
+            <Link
+              to="/discovery/teams"
+              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-[#A1AAA1] hover:text-[#F5F7F2] transition-colors"
+            >
+              Find Your Squad
+            </Link>
+          </div>
 
+          <div className="space-y-1.5 max-w-2xl">
             <h2
               className="text-2xl sm:text-3xl font-light text-[#F5F7F2]"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               Discover <span className="text-[#C6F45B]">Developers</span>
             </h2>
-            <p className="text-sm text-[#A1AAA1] mt-1">
-              Find the right minds to turn your next idea into reality.
+            <p className="text-xs sm:text-sm text-[#A1AAA1]">
+              Search by username, name, university, role, or tech stack and filter builders across 6 skill dimensions.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Badge tone="neutral">{enrichedDevelopers.length} Builders</Badge>
-            <Button
-              variant="secondary"
-              size="sm"
+          <Badge tone="neutral">{pagination.totalResults} Builders Available</Badge>
+        </section>
+
+        {/* Centered Search Bar + Filter Toggle + Desktop View Mode */}
+        <section className="max-w-4xl mx-auto w-full space-y-3">
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex-1">
+              <SearchIcon className="w-4 h-4 text-[#C6F45B] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by @username, name, university, role, or tech stack..."
+                aria-label="Search developers by username, name, university, role, or tech stack"
+                className="w-full rounded-2xl bg-[#101812] border border-white/12 pl-11 pr-4 py-3 text-sm text-[#F5F7F2] placeholder:text-[#68736A] focus:border-[#C6F45B] focus:outline-none shadow-[0_10px_30px_-15px_rgba(0,0,0,0.8)] transition-colors"
+              />
+            </div>
+
+            <button
+              type="button"
               onClick={() => setFiltersOpen((prev) => !prev)}
+              aria-expanded={filtersOpen}
+              aria-label="Toggle developer filters and sort options"
+              className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-xs sm:text-sm border transition-colors cursor-pointer shrink-0 ${
+                filtersOpen || activeFilterCount > 0
+                  ? 'bg-[#151E17] border-[#C6F45B]/50 text-[#C6F45B]'
+                  : 'bg-[#101812] border-white/12 text-[#A1AAA1] hover:text-[#F5F7F2] hover:border-white/25'
+              }`}
             >
-              {filtersOpen ? 'Hide Filters' : 'Show Filters'}
-            </Button>
-            <div className="inline-flex rounded-xl bg-[#101812] border border-white/10 p-0.5">
+              <FilterIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[#C6F45B] text-[#050907] text-[10px] font-mono font-semibold">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            <div
+              className="hidden md:inline-flex items-center p-1 rounded-2xl bg-[#101812] border border-white/12 shrink-0"
+              role="group"
+              aria-label="View mode"
+            >
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
-                className={`px-3 py-1 rounded-lg text-xs cursor-pointer ${
-                  viewMode === 'grid' ? 'bg-[#151E17] text-[#C6F45B]' : 'text-[#A1AAA1]'
+                aria-label="Grid view"
+                aria-pressed={viewMode === 'grid'}
+                title="Grid view"
+                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-[#C6F45B] text-[#050907]'
+                    : 'text-[#A1AAA1] hover:text-[#F5F7F2]'
                 }`}
               >
-                Grid
+                <GridViewIcon className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                className={`px-3 py-1 rounded-lg text-xs cursor-pointer ${
-                  viewMode === 'list' ? 'bg-[#151E17] text-[#C6F45B]' : 'text-[#A1AAA1]'
+                aria-label="List view"
+                aria-pressed={viewMode === 'list'}
+                title="List view"
+                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-[#C6F45B] text-[#050907]'
+                    : 'text-[#A1AAA1] hover:text-[#F5F7F2]'
                 }`}
               >
-                List
+                <ListViewIcon className="w-4 h-4" />
               </button>
             </div>
           </div>
-        </section>
 
-        {/* Search & Sort Bar */}
-        <section className="forge-card rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="relative flex-1">
-            <SearchIcon className="w-4 h-4 text-[#68736A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, @username, skill, or technology..."
-              aria-label="Search developers"
-              className="w-full rounded-xl bg-[#0B100D] border border-white/10 pl-10 pr-3.5 py-2 text-sm text-[#F5F7F2] placeholder:text-[#68736A] focus:border-[#C6F45B] focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <label htmlFor="dev-sort" className="text-xs text-[#68736A] whitespace-nowrap">
-              Sort by:
-            </label>
-            <select
-              id="dev-sort"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-xs sm:text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-            >
-              <option value="best_match">Best Match</option>
-              <option value="most_relevant">Most Relevant</option>
-              <option value="recently_active">Recently Active</option>
-              <option value="experience">Experience Level</option>
-            </select>
-          </div>
-        </section>
-
-        {/* Main Content Grid: Filter Sidebar + Results */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {filtersOpen && (
-            <aside
-              aria-label="Developer filters"
-              className="lg:col-span-3 forge-card rounded-2xl p-5 space-y-5"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                <span className="text-sm font-medium text-[#F5F7F2]">Filters</span>
+          {/* Active Filter Quick Summary Chips */}
+          {activeFilterCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {selectedRole !== 'All' && (
                 <button
                   type="button"
-                  onClick={clearAllFilters}
-                  className="text-xs text-[#C6F45B] hover:underline cursor-pointer"
+                  onClick={() => {
+                    setSelectedRole('All');
+                    setPage(1);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#C6F45B]/15 border border-[#C6F45B]/40 text-[#C6F45B] cursor-pointer"
                 >
-                  Clear All
+                  <span>Role: {selectedRole}</span>
+                  <CloseIcon className="w-3 h-3" />
                 </button>
+              )}
+
+              {gender !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGender('all');
+                    setPage(1);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#C6F45B]/15 border border-[#C6F45B]/40 text-[#C6F45B] cursor-pointer capitalize"
+                >
+                  <span>Gender: {gender}</span>
+                  <CloseIcon className="w-3 h-3" />
+                </button>
+              )}
+
+              {selectedUniversities.map((uni) => (
+                <button
+                  key={uni.id || uni.name}
+                  type="button"
+                  onClick={() => toggleUniversity(uni)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#C6F45B]/15 border border-[#C6F45B]/40 text-[#C6F45B] cursor-pointer"
+                >
+                  <span>{uni.shortName || uni.name}</span>
+                  <CloseIcon className="w-3 h-3" />
+                </button>
+              ))}
+
+              {SKILL_KEYS.filter((k) => skillMins[k] > 0).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => handleSkillMinChange(k, 0)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#C6F45B]/15 border border-[#C6F45B]/40 text-[#C6F45B] cursor-pointer"
+                >
+                  <span>
+                    {k} ≥ {skillMins[k]}/10
+                  </span>
+                  <CloseIcon className="w-3 h-3" />
+                </button>
+              ))}
+
+              {techStacks.map((stack) => (
+                <button
+                  key={stack}
+                  type="button"
+                  onClick={() => toggleTechStack(stack)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#C6F45B]/15 border border-[#C6F45B]/40 text-[#C6F45B] cursor-pointer"
+                >
+                  <span>Stack: {stack}</span>
+                  <CloseIcon className="w-3 h-3" />
+                </button>
+              ))}
+
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="text-[#A1AAA1] hover:text-[#F5F7F2] underline ml-1 cursor-pointer"
+              >
+                Clear All
+              </button>
+            </div>
+          )}
+
+          {/* Expandable 6-Part Developer Filter & Sort Menu */}
+          {filtersOpen && (
+            <div className="forge-card rounded-2xl p-5 sm:p-6 space-y-6 border border-[#C6F45B]/25">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="text-xs font-mono uppercase tracking-wider text-[#C6F45B]">
+                  Filter &amp; Sort Builders
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="text-xs text-[#C6F45B] hover:underline cursor-pointer"
+                  >
+                    Reset All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen(false)}
+                    className="text-xs text-[#A1AAA1] hover:text-[#F5F7F2] cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
 
-              {/* 6 Skill Dimensions */}
-              <div className="space-y-2">
-                <div className="text-xs text-[#A1AAA1]">Skill Dimensions</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {SKILL_KEYS.map((sk) => {
-                    const active = selectedSkills.includes(sk);
+              {/* Row 1: 1. Select Role | 2. Select Gender | 6. Sort By */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* 1. Select Role */}
+                <div className="space-y-1.5">
+                  <label htmlFor="dev-filter-role" className="text-xs text-[#A1AAA1] block">
+                    1. Select Role
+                  </label>
+                  <select
+                    id="dev-filter-role"
+                    value={selectedRole}
+                    onChange={(e) => {
+                      setSelectedRole(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-xl bg-[#0B100D] border border-white/12 px-3 py-2.5 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+                  >
+                    {ROLE_OPTIONS.map((roleOpt) => (
+                      <option key={roleOpt} value={roleOpt}>
+                        {roleOpt === 'All' ? 'All Roles' : roleOpt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2. Select Gender */}
+                <div className="space-y-1.5">
+                  <span className="text-xs text-[#A1AAA1] block">2. Select Gender</span>
+                  <div
+                    className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0B100D] border border-white/12"
+                    role="group"
+                    aria-label="Filter by gender"
+                  >
+                    {GENDER_OPTIONS.map((opt) => {
+                      const active = gender === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setGender(opt.value);
+                            setPage(1);
+                          }}
+                          className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#C6F45B] text-[#050907] font-medium'
+                              : 'text-[#A1AAA1] hover:text-[#F5F7F2]'
+                          }`}
+                        >
+                          {opt.value === 'male' && <MaleIcon className="w-3 h-3" />}
+                          {opt.value === 'female' && <FemaleIcon className="w-3 h-3" />}
+                          <span className="truncate">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 6. Sort By */}
+                <div className="space-y-1.5">
+                  <label htmlFor="dev-filter-sort" className="text-xs text-[#A1AAA1] block">
+                    6. Sort By
+                  </label>
+                  <select
+                    id="dev-filter-sort"
+                    value={sortBy}
+                    onChange={(e) => {
+                      setSortBy(e.target.value);
+                      setPage(1);
+                    }}
+                    className="w-full rounded-xl bg-[#0B100D] border border-white/12 px-3 py-2.5 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+                  >
+                    <option value="match">Best Match %</option>
+                    <option value="recent">Recently Joined</option>
+                    <option value="skill">Highest Skill Score</option>
+                    <option value="experience">Most Experienced</option>
+                    <option value="alphabetical">Alphabetical (A–Z)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Row 2: 3. Select University (Multiple, One, or Any) */}
+              <div className="space-y-2 pt-3 border-t border-white/10" ref={uniDropdownRef}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-[#A1AAA1]">
+                    3. Select University (choose one, multiple, or any)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedUniversities([]);
+                      setPage(1);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                      selectedUniversities.length === 0
+                        ? 'bg-[#C6F45B]/15 border-[#C6F45B] text-[#C6F45B]'
+                        : 'bg-[#0B100D] border-white/10 text-[#A1AAA1] hover:text-[#F5F7F2]'
+                    }`}
+                  >
+                    Any University
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setUniDropdownOpen((prev) => !prev)}
+                    aria-expanded={uniDropdownOpen}
+                    className="w-full flex items-center justify-between gap-3 rounded-xl bg-[#0B100D] border border-white/12 px-3.5 py-2.5 text-xs text-left text-[#F5F7F2] hover:border-white/25 focus:border-[#C6F45B] focus:outline-none cursor-pointer"
+                  >
+                    <span className="truncate">
+                      {selectedUniversities.length === 0
+                        ? 'Any University (click to choose one or more universities)'
+                        : `${selectedUniversities.length} ${
+                            selectedUniversities.length === 1 ? 'university' : 'universities'
+                          } selected`}
+                    </span>
+                    <ChevronDownIcon
+                      className={`w-4 h-4 text-[#A1AAA1] transition-transform ${
+                        uniDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {uniDropdownOpen && (
+                    <div className="mt-2 rounded-xl bg-[#0B100D] border border-white/15 shadow-2xl p-3 space-y-2.5">
+                      <input
+                        type="text"
+                        value={uniSearch}
+                        onChange={(e) => setUniSearch(e.target.value)}
+                        placeholder="Search universities by name or short code..."
+                        className="w-full rounded-lg bg-[#101812] border border-white/10 px-3 py-2 text-xs text-[#F5F7F2] placeholder:text-[#68736A] focus:border-[#C6F45B] focus:outline-none"
+                      />
+
+                      <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
+                        {filteredUniversityOptions.length === 0 ? (
+                          <div className="text-xs text-[#68736A] py-3 text-center">
+                            No matching universities found.
+                          </div>
+                        ) : (
+                          filteredUniversityOptions.map((uni) => {
+                            const checked = selectedUniversities.some(
+                              (item) => item.id === uni.id || item.name === uni.name
+                            );
+                            return (
+                              <label
+                                key={uni.id || uni.name}
+                                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                                  checked
+                                    ? 'bg-[#C6F45B]/12 text-[#C6F45B]'
+                                    : 'text-[#F5F7F2] hover:bg-white/5'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleUniversity(uni)}
+                                    className="w-3.5 h-3.5 accent-[#C6F45B] shrink-0"
+                                  />
+                                  <span className="truncate">{uni.name}</span>
+                                </span>
+                                {uni.shortName && (
+                                  <span className="text-[10px] font-mono text-[#A1AAA1] shrink-0">
+                                    {uni.shortName}
+                                  </span>
+                                )}
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Row 3: 4. Adjust the Skill Bars (6 Fields Manually) */}
+              <div className="space-y-3 pt-3 border-t border-white/10">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[#A1AAA1]">
+                    4. Adjust Minimum Skill Bars (0–10 per dimension)
+                  </span>
+                  {adjustedSkillCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSkillMins(INITIAL_SKILL_MINS);
+                        setPage(1);
+                      }}
+                      className="text-[11px] text-[#C6F45B] hover:underline cursor-pointer"
+                    >
+                      Reset Skills
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {SKILL_KEYS.map((axis) => {
+                    const val = skillMins[axis] ?? 0;
                     return (
-                      <button
-                        key={sk}
-                        type="button"
-                        onClick={() => toggleSkillFilter(sk)}
-                        className={`px-2.5 py-1 rounded-lg text-xs border cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[#C6F45B]/15 border-[#C6F45B]/50 text-[#C6F45B]'
-                            : 'bg-[#0B100D] border-white/10 text-[#A1AAA1] hover:text-[#F5F7F2]'
+                      <div
+                        key={axis}
+                        className={`rounded-xl px-3 py-2.5 border transition-colors ${
+                          val > 0
+                            ? 'bg-[#151E17] border-[#C6F45B]/45'
+                            : 'bg-[#0B100D] border-white/10'
                         }`}
                       >
-                        {sk}
-                      </button>
+                        <div className="flex items-center justify-between text-xs mb-1.5">
+                          <label htmlFor={`skill-slider-${axis}`} className="text-[#F5F7F2]">
+                            {axis}
+                          </label>
+                          <span
+                            className={`font-mono text-[11px] ${
+                              val > 0 ? 'text-[#C6F45B]' : 'text-[#68736A]'
+                            }`}
+                          >
+                            {val > 0 ? `≥ ${val}/10` : 'Any'}
+                          </span>
+                        </div>
+                        <input
+                          id={`skill-slider-${axis}`}
+                          type="range"
+                          min="0"
+                          max="10"
+                          value={val}
+                          onChange={(e) => handleSkillMinChange(axis, e.target.value)}
+                          className="w-full accent-[#C6F45B] cursor-pointer"
+                        />
+                      </div>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Min Proficiency */}
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-[#A1AAA1]">Min Proficiency</span>
-                  <span className="font-mono text-[#C6F45B]">{minProficiency}/10</span>
+              {/* Row 4: 5. Required Tech Stacks */}
+              <div className="space-y-3 pt-3 border-t border-white/10">
+                <span className="text-xs text-[#A1AAA1] block">5. Required Tech Stacks</span>
+
+                <form onSubmit={handleAddCustomTech} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={techInput}
+                    onChange={(e) => setTechInput(e.target.value)}
+                    placeholder="Type a stack (e.g. React, Python, FastAPI, Rust) and press Enter..."
+                    aria-label="Add required tech stack"
+                    className="flex-1 rounded-xl bg-[#0B100D] border border-white/12 px-3.5 py-2 text-xs text-[#F5F7F2] placeholder:text-[#68736A] focus:border-[#C6F45B] focus:outline-none"
+                  />
+                  <Button type="submit" variant="secondary" size="sm">
+                    Add
+                  </Button>
+                </form>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {TECH_STACK_PRESETS.map((stack) => {
+                    const active = techStacks.some(
+                      (s) => s.toLowerCase() === stack.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={stack}
+                        type="button"
+                        onClick={() => toggleTechStack(stack)}
+                        className={`px-2.5 py-1 rounded-lg text-xs border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#C6F45B]/15 border-[#C6F45B] text-[#C6F45B]'
+                            : 'bg-[#0B100D] border-white/10 text-[#A1AAA1] hover:text-[#F5F7F2]'
+                        }`}
+                      >
+                        {stack}
+                      </button>
+                    );
+                  })}
                 </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="10"
-                  value={minProficiency}
-                  onChange={(e) => setMinProficiency(Number(e.target.value))}
-                  aria-label="Minimum proficiency"
-                  className="w-full accent-[#C6F45B] cursor-pointer"
-                />
               </div>
+            </div>
+          )}
+        </section>
 
-              {/* Specialization */}
-              <div>
-                <label htmlFor="f-spec" className="block text-xs text-[#A1AAA1] mb-1.5">
-                  Specialization
-                </label>
-                <select
-                  id="f-spec"
-                  value={specialization}
-                  onChange={(e) => setSpecialization(e.target.value)}
-                  className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-                >
-                  {allSpecializations.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Technology */}
-              <div>
-                <label htmlFor="f-tech" className="block text-xs text-[#A1AAA1] mb-1.5">
-                  Technology
-                </label>
-                <select
-                  id="f-tech"
-                  value={technology}
-                  onChange={(e) => setTechnology(e.target.value)}
-                  className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-                >
-                  {allTechnologies.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Experience */}
-              <div>
-                <label htmlFor="f-exp" className="block text-xs text-[#A1AAA1] mb-1.5">
-                  Experience Level
-                </label>
-                <select
-                  id="f-exp"
-                  value={experience}
-                  onChange={(e) => setExperience(e.target.value)}
-                  className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-                >
-                  <option value="All">All Levels</option>
-                  <option value="Beginner">Beginner</option>
-                  <option value="Intermediate">Intermediate</option>
-                  <option value="Advanced">Advanced</option>
-                  <option value="Expert">Expert</option>
-                </select>
-              </div>
-
-              {/* Availability */}
-              <div>
-                <label htmlFor="f-avail" className="block text-xs text-[#A1AAA1] mb-1.5">
-                  Availability
-                </label>
-                <select
-                  id="f-avail"
-                  value={availability}
-                  onChange={(e) => setAvailability(e.target.value)}
-                  className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-                >
-                  <option value="All">Any Availability</option>
-                  <option value="Available">Available</option>
-                  <option value="Evenings & Weekends">Evenings &amp; Weekends</option>
-                  <option value="Weekends Only">Weekends Only</option>
-                </select>
-              </div>
-
-              {/* Project Interests */}
-              <div>
-                <label htmlFor="f-cat" className="block text-xs text-[#A1AAA1] mb-1.5">
-                  Project Interest
-                </label>
-                <select
-                  id="f-cat"
-                  value={projectInterest}
-                  onChange={(e) => setProjectInterest(e.target.value)}
-                  className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-                >
-                  {allCategories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Hackathon Interest */}
-              <label className="flex items-center gap-2 text-xs text-[#A1AAA1] cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={hackathonOnly}
-                  onChange={(e) => setHackathonOnly(e.target.checked)}
-                  className="w-4 h-4 accent-[#C6F45B] rounded"
-                />
-                <span>Open to Hackathons</span>
-              </label>
-            </aside>
+        {/* Results */}
+        <section className="space-y-5">
+          {error && (
+            <div
+              role="alert"
+              className="rounded-2xl bg-red-500/10 border border-red-500/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <span className="text-sm text-red-300">{error}</span>
+              <Button variant="secondary" size="sm" onClick={() => fetchDevelopers()}>
+                Retry
+              </Button>
+            </div>
           )}
 
-          {/* Results Area */}
-          <div className={filtersOpen ? 'lg:col-span-9 space-y-4' : 'lg:col-span-12 space-y-4'}>
-            {/* Compatibility Demo Notice */}
-            <div className="rounded-xl bg-[#101812] border border-white/10 px-4 py-2.5 text-xs text-[#A1AAA1] flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Compatibility percentages are <strong className="text-[#F5F7F2] font-normal">sample demonstration scores</strong> reflecting complementary 6-axis skill coverage.
-              </span>
-              <span className="font-mono text-[#C6F45B]">12 Sample Builders</span>
+          {loading ? (
+            <ForgeLoadingPanel
+              variant="wave"
+              size="md"
+              title="Scanning Developer Network"
+              subtitle="Matching builders across role, university, tech stack, and 6-axis skills..."
+              className="min-h-[260px]"
+            />
+          ) : developers.length === 0 ? (
+            <div className="forge-card rounded-2xl p-10 text-center space-y-3">
+              <h3 className="text-lg font-light text-[#F5F7F2]">No developers match these filters</h3>
+              <p className="text-sm text-[#A1AAA1]">
+                Try broadening your search query or adjusting the role, university, or skill filters.
+              </p>
+              <Button variant="outlineLime" size="sm" onClick={clearAllFilters}>
+                Reset Filters
+              </Button>
             </div>
-
-            {enrichedDevelopers.length === 0 ? (
-              <div className="forge-card rounded-2xl p-8 text-center space-y-3">
-                <p className="text-sm text-[#A1AAA1]">
-                  No developers match your current filters.
-                </p>
-                <Button variant="outlineLime" size="sm" onClick={clearAllFilters}>
-                  Reset All Filters
-                </Button>
-              </div>
-            ) : (
+          ) : (
+            <>
               <div
-                className={
-                  viewMode === 'grid'
-                    ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
-                    : 'flex flex-col gap-4'
-                }
+                className={`discovery-cards-stage ${
+                  viewMode === 'list'
+                    ? 'max-w-4xl mx-auto space-y-4'
+                    : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 items-stretch'
+                }`}
               >
-                {enrichedDevelopers.map(({ dev, compatibility }) => (
+                {developers.map((dev) => (
                   <DeveloperCard
                     key={dev.id}
                     developer={dev}
-                    compatibility={compatibility}
+                    viewerSkills={userProfile.skills}
+                    viewMode={viewMode}
                     isConnected={connectedDevIds.includes(dev.id)}
                     onToggleConnect={toggleConnection}
-                    viewMode={viewMode}
                   />
                 ))}
               </div>
-            )}
-          </div>
-        </div>
+
+              {pagination.totalPages > 1 && (
+                <div className="flex items-center justify-between pt-3 border-t border-white/10">
+                  <span className="text-xs text-[#A1AAA1] font-mono">
+                    Page {pagination.page} of {pagination.totalPages} ({pagination.totalResults}{' '}
+                    total)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={pagination.page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={pagination.page >= pagination.totalPages}
+                      onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
       </div>
     </AppLayout>
   );

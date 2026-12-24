@@ -155,3 +155,62 @@
   width: 1px;
   background: rgba(255, 255, 255, 0.06);
 }
+
+/* Pinkish Theme Variant (used for Female Developer Overview Cards) */
+.dev-match-outer--pink {
+  background: radial-gradient(
+    circle 240px at 0% 0%,
+    rgba(244, 114, 182, 0.8),
+    rgba(131, 24, 67, 0.52) 45%,
+    rgba(26, 11, 20, 0.88) 75%,
+    #0b0509 100%
+  );
+}
+
+.dev-match-outer--pink:hover {
+  box-shadow:
+    0 18px 40px -14px rgba(0, 0, 0, 0.85),
+    0 0 34px -8px rgba(244, 114, 182, 0.36);
+}
+
+.dev-match-outer--pink .dev-match-dot {
+  background-color: #f472b6;
+  box-shadow:
+    0 0 10px #f472b6,
+    0 0 18px rgba(236, 72, 153, 0.7);
+}
+
+.dev-match-outer--pink .dev-match-card {
+  border-color: rgba(244, 114, 182, 0.24);
+  background: radial-gradient(
+    circle 300px at 0% 0%,
+    #4a1230 0%,
+    #1b0c15 52%,
+    #0b0509 100%
+  );
+}
+
+.dev-match-outer--pink:hover .dev-match-card {
+  border-color: rgba(244, 114, 182, 0.45);
+}
+
+.dev-match-outer--pink .dev-match-ray {
+  background-color: #ec4899;
+  box-shadow: 0 0 50px #ec4899;
+}
+
+.dev-match-outer--pink .dev-match-topl {
+  background: linear-gradient(
+    90deg,
+    rgba(244, 114, 182, 0.48) 28%,
+    rgba(255, 255, 255, 0.06) 75%
+  );
+}
+
+.dev-match-outer--pink .dev-match-leftl {
+  background: linear-gradient(
+    180deg,
+    rgba(244, 114, 182, 0.44) 28%,
+    rgba(255, 255, 255, 0.06) 75%
+  );
+}

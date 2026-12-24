@@ -1,0 +1,54 @@
+{
+  "info": {
+    "name": "GuildForge Backend — Phase 1 & Phase 2",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Postman-compatible collection covering Auth, GitHub OAuth/APIs, User Profiles, Developer Discovery, Squads, and Membership Management."
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "username", "value": "arjun_dev" },
+    { "key": "squadId", "value": "" },
+    { "key": "requestId", "value": "" },
+    { "key": "invitationId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        { "name": "Health Check", "request": { "method": "GET", "url": "{{baseUrl}}/api/health" } }
+      ]
+    },
+    {
+      "name": "Auth & GitHub OAuth",
+      "item": [
+        { "name": "GitHub OAuth Initiate", "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/github?mode=login" } },
+        { "name": "GitHub Profile", "request": { "method": "GET", "url": "{{baseUrl}}/api/github/profile" } },
+        { "name": "GitHub Repositories", "request": { "method": "GET", "url": "{{baseUrl}}/api/github/repositories" } },
+        { "name": "GitHub Sync", "request": { "method": "POST", "url": "{{baseUrl}}/api/github/sync" } },
+        { "name": "GitHub Disconnect", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/github/disconnect" } }
+      ]
+    },
+    {
+      "name": "Developer Discovery",
+      "item": [
+        { "name": "Discover Developers", "request": { "method": "GET", "url": "{{baseUrl}}/api/discovery/developers?q=react&sort=skill&page=1&limit=9" } },
+        { "name": "Discover Developer Detail", "request": { "method": "GET", "url": "{{baseUrl}}/api/discovery/developers/{{username}}" } }
+      ]
+    },
+    {
+      "name": "Squads & Membership",
+      "item": [
+        { "name": "Create Squad", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"QuantumForge\",\n  \"description\": \"AI PR Reviewer\",\n  \"projectTitle\": \"LocalAST Copilot\",\n  \"maximumMembers\": 4\n}" }, "url": "{{baseUrl}}/api/squads" } },
+        { "name": "Discover Squads", "request": { "method": "GET", "url": "{{baseUrl}}/api/squads/discover" } },
+        { "name": "My Squads", "request": { "method": "GET", "url": "{{baseUrl}}/api/squads/my-squads" } },
+        { "name": "Update Squad", "request": { "method": "PUT", "url": "{{baseUrl}}/api/squads/{{squadId}}" } },
+        { "name": "Delete Squad", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/squads/{{squadId}}" } },
+        { "name": "Submit Join Request", "request": { "method": "POST", "url": "{{baseUrl}}/api/squads/{{squadId}}/join-requests" } },
+        { "name": "Accept Join Request", "request": { "method": "PATCH", "url": "{{baseUrl}}/api/squads/{{squadId}}/join-requests/{{requestId}}/accept" } },
+        { "name": "Invite Developer", "request": { "method": "POST", "url": "{{baseUrl}}/api/squads/{{squadId}}/invitations" } },
+        { "name": "Accept Invitation", "request": { "method": "PATCH", "url": "{{baseUrl}}/api/invitations/{{invitationId}}/accept" } },
+        { "name": "Leave Squad", "request": { "method": "POST", "url": "{{baseUrl}}/api/squads/{{squadId}}/leave" } }
+      ]
+    }
+  ]
+}

@@ -1,63 +1,112 @@
-import React, { useState, useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
 import { useGuildForge } from '../context/GuildForgeContext';
 import { SKILL_KEYS } from '../data/skillDimensions';
 import { SkillRadarChart } from '../components/skills/SkillRadarChart';
 import { JoinRequestModal } from '../components/discovery/JoinRequestModal';
+import { EditSquadModal } from '../components/squads/EditSquadModal';
+import { RolePositionsModal } from '../components/squads/RolePositionsModal';
+import { LeaveSquadModal } from '../components/squads/LeaveSquadModal';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Modal } from '../components/common/Modal';
 import { UserAvatar } from '../components/common/UserAvatar';
-import { SquadAvatarPicker } from '../components/squads/SquadAvatarPicker';
+import { ForgeLoadingPanel, OrbitSpinner } from '../components/common/Loaders';
+import { PencilIcon } from '../components/common/Icons';
+import { squadService } from '../services/squad.service';
+import { mapApiSquadToUi } from '../utils/mappers';
+import '../components/dashboard/DeveloperMatches.css';
 
 export function SquadDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const {
     userProfile,
     developers,
-    squads,
     joinRequests,
     submitJoinRequest,
     updateSquad,
+    deleteSquad,
     handleIncomingRequest,
     inviteDeveloperToSquad,
     removeSquadMember,
-    toggleOpenRoleStatus,
+    updateSquadMemberRole,
+    leaveSquad,
+    addToast,
   } = useGuildForge();
 
-  const squad = squads.find((s) => s.id === id);
+  const [squad, setSquad] = useState(null);
+  const [incomingRequests, setIncomingRequests] = useState([]);
+  const [pendingInvitations, setPendingInvitations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const [joinOpen, setJoinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [rolesOpen, setRolesOpen] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(null);
 
-  const [editForm, setEditForm] = useState({ name: '', projectTitle: '', description: '', avatar: '' });
-  const [inviteDevId, setInviteDevId] = useState(developers[0]?.id || '');
+  const [inviteDevId, setInviteDevId] = useState('');
   const [inviteRole, setInviteRole] = useState('Collaborator');
+  const [sendingInvite, setSendingInvite] = useState(false);
+  const [deletingSquad, setDeletingSquad] = useState(false);
+  const [editingSlotKey, setEditingSlotKey] = useState(null);
+  const [slotRoleInput, setSlotRoleInput] = useState('');
+  const [slotSkillInput, setSlotSkillInput] = useState('Backend');
+  const [savingSlotInline, setSavingSlotInline] = useState(false);
+
+  const loadSquadDetails = useCallback(async () => {
+    await Promise.resolve();
+    setLoading(true);
+    setError('');
+    try {
+      const res = await squadService.getSquadById(id);
+      const mapped = mapApiSquadToUi(res.data?.squad);
+      setSquad(mapped);
+
+      if (mapped && (mapped.isCreatedByMe || mapped.myPermissionRole === 'Admin')) {
+        const [reqRes, invRes] = await Promise.allSettled([
+          squadService.getSquadJoinRequests(id),
+          squadService.getSquadInvitations(id),
+        ]);
+        if (reqRes.status === 'fulfilled') {
+          setIncomingRequests(reqRes.value.data?.joinRequests || []);
+        }
+        if (invRes.status === 'fulfilled') {
+          setPendingInvitations(invRes.value.data?.invitations || []);
+        }
+      }
+    } catch (err) {
+      setSquad(null);
+      setError(err.message || 'Squad could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadSquadDetails();
+  }, [loadSquadDetails]);
 
   const members = useMemo(() => {
     if (!squad) return [];
-    return squad.memberIds
-      .map((mId) => {
-        if (mId === 'dev-me') {
-          return {
-            id: 'dev-me',
-            fullName: userProfile.fullName,
-            username: userProfile.username,
-            initials: userProfile.initials,
-            avatar: userProfile.avatar,
-            primarySpecialization: userProfile.primarySpecialization,
-            skills: userProfile.skills,
-          };
-        }
-        return developers.find((d) => d.id === mId);
-      })
-      .filter(Boolean);
-  }, [squad, userProfile, developers]);
+    return (squad.members || []).map((m) => ({
+      id: m.userId,
+      role: m.role,
+      positionTitle: m.positionTitle,
+      fullName: m.user?.fullName || 'Builder',
+      username: m.user?.username || 'builder',
+      initials: m.user?.initials || 'DV',
+      avatar: m.user?.avatar || '',
+      primarySpecialization: m.user?.primarySpecialization || 'Developer',
+      skills: m.user?.skills || null,
+    }));
+  }, [squad]);
 
-  // Existing member skill coverage (max proficiency across current members per axis)
   const existingCoverage = useMemo(() => {
     const cov = {};
     SKILL_KEYS.forEach((key) => {
@@ -67,11 +116,25 @@ export function SquadDetailPage() {
     return cov;
   }, [members]);
 
+  if (loading) {
+    return (
+      <AppLayout pageTitle="Loading Squad">
+        <ForgeLoadingPanel
+          variant="diamond"
+          size="md"
+          title="Loading Squad Workspace"
+          subtitle="Retrieving members, role slots, and readiness intelligence..."
+        />
+      </AppLayout>
+    );
+  }
+
   if (!squad) {
     return (
-      <AppLayout pageTitle="Squad Not Found">
+      <AppLayout pageTitle="Squad Unavailable">
         <div className="forge-card rounded-2xl p-8 max-w-lg mx-auto text-center space-y-4">
-          <h2 className="text-xl font-light text-[#F5F7F2]">Squad not found</h2>
+          <h2 className="text-xl font-light text-[#F5F7F2]">Squad unavailable</h2>
+          <p className="text-sm text-[#A1AAA1]">{error || 'This squad could not be found.'}</p>
           <Button variant="primary" size="sm" to="/discovery/teams">
             Browse Squads
           </Button>
@@ -80,33 +143,208 @@ export function SquadDetailPage() {
     );
   }
 
-  const isOwner = squad.isCreatedByMe || squad.leaderId === 'dev-me';
-  const hasRequested = joinRequests.some((r) => r.squadId === squad.id);
+  const isOwner = Boolean(squad.isCreatedByMe);
+  const isManager = isOwner || squad.myPermissionRole === 'Admin';
+  const isMember = Boolean(squad.isJoined);
+  const hasRequested = joinRequests.some(
+    (r) => r.squadId === squad.id && r.status === 'pending'
+  );
   const nonMembers = developers.filter((d) => !squad.memberIds.includes(d.id));
+  const roles = squad.openRoles || squad.requiredRoles || [];
+  const minMembers = squad.minimumMembers ?? 2;
+  const maxMembers = squad.maxSize || squad.maximumMembers || 4;
 
-  function openEditModal() {
-    setEditForm({
-      name: squad.name,
-      projectTitle: squad.projectTitle,
-      description: squad.description,
-      avatar: squad.avatar || '',
-    });
-    setEditOpen(true);
+  const namedOpenSlots = [];
+  roles.forEach((roleItem, roleIdx) => {
+    const total = Math.max(1, Number(roleItem.slots) || 1);
+    const filled = Math.min(
+      total,
+      Math.max(0, Number(roleItem.filledSlots) || (roleItem.status === 'Filled' ? total : 0))
+    );
+    const openCount = total - filled;
+    for (let seat = 0; seat < openCount; seat += 1) {
+      namedOpenSlots.push({
+        key: `named-${roleIdx}-${seat}`,
+        roleIdx,
+        role: roleItem.role,
+        skill: roleItem.skill || 'Frontend',
+        totalSlotsInRole: total,
+      });
+    }
+  });
+
+  const emptyMinSlotsCount = Math.max(0, minMembers - members.length);
+  const unnamedEmptySlotsCount = Math.max(
+    0,
+    minMembers - (members.length + namedOpenSlots.length)
+  );
+  const totalDisplayedSlots =
+    members.length + namedOpenSlots.length + unnamedEmptySlotsCount;
+  const optionalRemainingSlots = Math.max(0, maxMembers - (members.length + namedOpenSlots.length));
+
+  const minFemale = squad.minFemaleMembers ?? 0;
+  const femaleCount = squad.femaleMemberCount ?? 0;
+  const namedTotalSlots = roles.reduce((sum, r) => sum + (Number(r.slots) || 1), 0);
+  const namedFilledSlots = roles.reduce(
+    (sum, r) => sum + Math.min(Number(r.slots) || 1, Number(r.filledSlots) || 0),
+    0
+  );
+
+  const skillScores = SKILL_KEYS.map((key) => existingCoverage[key] || 0);
+  const teamSkillAvg = Number((skillScores.reduce((a, b) => a + b, 0) / SKILL_KEYS.length).toFixed(1));
+  const coveredAxes = SKILL_KEYS.filter((key) => (existingCoverage[key] || 0) >= 5);
+  const gapAxes = SKILL_KEYS.filter((key) => (existingCoverage[key] || 0) < 5);
+  const strongestAxis = SKILL_KEYS.reduce(
+    (best, key) => ((existingCoverage[key] || 0) > (existingCoverage[best] || 0) ? key : best),
+    SKILL_KEYS[0]
+  );
+
+  const minHeadcountRatio = Math.min(1, members.length / Math.max(1, minMembers));
+  const roleFillRatio = Math.min(1, namedFilledSlots / Math.max(1, minMembers));
+  const femaleConstraintRatio = minFemale === 0 ? 1 : Math.min(1, femaleCount / minFemale);
+  const skillBalanceRatio = coveredAxes.length / SKILL_KEYS.length;
+
+  const squadCompletenessPct = Math.round(
+    minHeadcountRatio * 35 +
+      roleFillRatio * 25 +
+      femaleConstraintRatio * 20 +
+      skillBalanceRatio * 20
+  );
+  const minHeadcountMet = members.length >= minMembers;
+  const femaleConstraintMet = minFemale === 0 || femaleCount >= minFemale;
+
+  function startInlineSlotEdit(slotKey, currentRole = '', currentSkill = 'Backend') {
+    setEditingSlotKey(slotKey);
+    setSlotRoleInput(currentRole);
+    setSlotSkillInput(currentSkill);
   }
 
-  function saveEdit(e) {
+  async function handleSaveInlineSlot(e, slotInfo) {
     e.preventDefault();
-    if (!editForm.name.trim()) return;
-    updateSquad(squad.id, editForm);
-    setEditOpen(false);
+    const trimmed = slotRoleInput.trim();
+    if (!trimmed) return;
+
+    setSavingSlotInline(true);
+    try {
+      let nextRoles;
+      if (slotInfo.kind === 'named') {
+        const target = roles[slotInfo.roleIdx];
+        if (!target) return;
+        const targetSlots = Math.max(1, Number(target.slots) || 1);
+        const targetFilled = Math.max(0, Number(target.filledSlots) || 0);
+        if (targetSlots === 1 && targetFilled === 0) {
+          nextRoles = roles.map((r, i) =>
+            i === slotInfo.roleIdx ? { ...r, role: trimmed, skill: slotSkillInput } : r
+          );
+        } else {
+          // Split 1 open seat out into the renamed role
+          nextRoles = roles.map((r, i) =>
+            i === slotInfo.roleIdx ? { ...r, slots: targetSlots - 1 } : r
+          );
+          nextRoles.push({
+            role: trimmed,
+            skill: slotSkillInput,
+            slots: 1,
+            filledSlots: 0,
+            isLeaderSlot: false,
+          });
+        }
+      } else {
+        // Assign role name to an unnamed minimum empty slot
+        const existingIdx = roles.findIndex(
+          (r) => !r.isLeaderSlot && r.role.toLowerCase() === trimmed.toLowerCase()
+        );
+        if (existingIdx !== -1) {
+          nextRoles = roles.map((r, i) =>
+            i === existingIdx ? { ...r, slots: (Number(r.slots) || 1) + 1 } : r
+          );
+        } else {
+          nextRoles = [
+            ...roles,
+            {
+              role: trimmed,
+              skill: slotSkillInput,
+              slots: 1,
+              filledSlots: 0,
+              isLeaderSlot: false,
+            },
+          ];
+        }
+      }
+
+      const updated = await updateSquad(squad.id, { requiredRoles: nextRoles });
+      setSquad(updated);
+      setEditingSlotKey(null);
+    } catch (err) {
+      addToast(err.message || 'Unable to save role slot.', 'neutral');
+    } finally {
+      setSavingSlotInline(false);
+    }
   }
 
-  function sendInvite(e) {
+  async function handleSaveSquad(squadId, updates) {
+    const updated = await updateSquad(squadId, updates);
+    setSquad(updated);
+  }
+
+  async function handleSendInvite(e) {
     e.preventDefault();
-    const dev = developers.find((d) => d.id === inviteDevId);
+    const targetId = inviteDevId || nonMembers[0]?.id;
+    const dev = developers.find((d) => d.id === targetId);
     if (!dev) return;
-    inviteDeveloperToSquad(squad.id, dev, inviteRole);
-    setInviteOpen(false);
+
+    setSendingInvite(true);
+    try {
+      const createdInv = await inviteDeveloperToSquad(squad.id, dev, inviteRole);
+      if (createdInv) {
+        setPendingInvitations((prev) => [createdInv, ...prev]);
+      }
+      setInviteOpen(false);
+    } catch (err) {
+      addToast(err.message || 'Failed to send invitation.', 'neutral');
+    } finally {
+      setSendingInvite(false);
+    }
+  }
+
+  async function handleRequestDecision(requestId, action) {
+    try {
+      await handleIncomingRequest(squad.id, requestId, action);
+      await loadSquadDetails();
+    } catch (err) {
+      addToast(err.message || 'Unable to process join request.', 'neutral');
+    }
+  }
+
+  async function handleRoleChange(memberId, nextRole) {
+    try {
+      const updated = await updateSquadMemberRole(squad.id, memberId, { role: nextRole });
+      setSquad(updated);
+    } catch (err) {
+      addToast(err.message || 'Unable to update member role.', 'neutral');
+    }
+  }
+
+  async function handleConfirmRemove() {
+    if (!confirmRemove) return;
+    try {
+      const updated = await removeSquadMember(squad.id, confirmRemove.id);
+      setSquad(updated);
+      setConfirmRemove(null);
+    } catch (err) {
+      addToast(err.message || 'Unable to remove member.', 'neutral');
+    }
+  }
+
+  async function handleConfirmDeleteSquad() {
+    setDeletingSquad(true);
+    try {
+      await deleteSquad(squad.id);
+      navigate('/squads', { replace: true });
+    } catch (err) {
+      addToast(err.message || 'Unable to delete squad.', 'neutral');
+      setDeletingSquad(false);
+    }
   }
 
   return (
@@ -114,20 +352,29 @@ export function SquadDetailPage() {
       <div className="space-y-7">
         <div className="flex items-center justify-between">
           <Link
-            to="/discovery/teams"
+            to="/squads"
             className="text-xs text-[#A1AAA1] hover:text-[#C6F45B] transition-colors"
           >
-            ← Back to Squad Discovery
+            ← Back to My Squads
           </Link>
-          {isOwner && <Badge tone="lime">Owner Controls Active</Badge>}
+          {isManager && <Badge tone="lime">{isOwner ? 'Owner Controls' : 'Admin Controls'}</Badge>}
         </div>
 
         {/* Squad Overview Header */}
-        <section className="forge-card rounded-2xl p-6 sm:p-8">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <section className="dev-match-outer">
+          <div className="dev-match-dot" aria-hidden="true" />
+          <div className="dev-match-card p-6 sm:p-8">
+            <div className="dev-match-ray" aria-hidden="true" />
+            <div className="dev-match-line dev-match-topl" aria-hidden="true" />
+            <div className="dev-match-line dev-match-leftl" aria-hidden="true" />
+            <div className="dev-match-line dev-match-bottoml" aria-hidden="true" />
+            <div className="dev-match-line dev-match-rightl" aria-hidden="true" />
+
+            <div className="relative z-10">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="flex items-start gap-4">
               <UserAvatar
-                src={squad.avatar}
+                src={squad.logo || squad.avatar}
                 initials={squad.initials}
                 alt={`${squad.name} team avatar`}
                 className="w-16 h-16 rounded-2xl bg-[#151E17] border border-[#C6F45B]/40"
@@ -145,308 +392,704 @@ export function SquadDetailPage() {
                     {squad.status}
                   </Badge>
                   <Badge tone="neutral">{squad.category}</Badge>
+                  <Badge tone="elevated">{squad.visibility}</Badge>
                 </div>
                 <div className="text-sm text-[#C6F45B]">{squad.projectTitle}</div>
                 <p className="text-sm text-[#A1AAA1] max-w-2xl leading-relaxed">
                   {squad.projectDescription || squad.description}
                 </p>
                 <div className="flex flex-wrap gap-4 text-xs text-[#68736A] pt-1">
-                  <span>Lead: {squad.leaderName}</span>
-                  <span>·</span>
                   <span>
-                    Capacity: {squad.memberIds.length} / {squad.maxSize}
+                    Leader Role:{' '}
+                    <span className="text-[#F5F7F2]">{squad.leaderRole || 'Squad Lead'}</span> (
+                    {squad.leaderName})
                   </span>
                   <span>·</span>
-                  <span>{squad.remote ? 'Remote' : 'On-site / Hybrid'}</span>
+                  <span>
+                    Capacity: {members.length} / {squad.maxSize} (Min {squad.minimumMembers ?? 2})
+                  </span>
                   <span>·</span>
-                  <span>Duration: {squad.duration}</span>
+                  <span>
+                    Min Female:{' '}
+                    {squad.minFemaleMembers > 0
+                      ? `${squad.femaleMemberCount ?? 0} / ${squad.minFemaleMembers}`
+                      : 'None'}
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Network:{' '}
+                    {squad.targetNetwork === 'within_university'
+                      ? squad.universityName || 'Within University'
+                      : 'Any University'}
+                  </span>
                 </div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {isOwner ? (
+              {isManager ? (
                 <>
-                  <Button variant="secondary" size="sm" onClick={openEditModal}>
+                  <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
                     Edit Squad
                   </Button>
-                  <Button variant="primary" size="sm" onClick={() => setInviteOpen(true)}>
-                    + Invite Developer
-                  </Button>
+                  {nonMembers.length > 0 && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        setInviteDevId(nonMembers[0].id);
+                        setInviteOpen(true);
+                      }}
+                    >
+                      + Invite Developer
+                    </Button>
+                  )}
+                  {isOwner && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDeleteOpen(true)}
+                      className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
+                    >
+                      Delete Squad
+                    </Button>
+                  )}
                 </>
               ) : (
                 <Button
-                  variant={hasRequested || squad.isJoined ? 'outlineLime' : 'primary'}
+                  variant={hasRequested || isMember ? 'outlineLime' : 'primary'}
                   size="md"
-                  disabled={hasRequested || squad.isJoined}
+                  disabled={hasRequested || isMember || squad.status === 'full'}
                   onClick={() => setJoinOpen(true)}
                 >
-                  {squad.isJoined
+                  {isMember
                     ? 'Active Member'
                     : hasRequested
                       ? 'Request Pending'
-                      : 'Request to Join'}
+                      : squad.status === 'full'
+                        ? 'Squad Full'
+                        : 'Request to Join'}
+                </Button>
+              )}
+
+              {isMember && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setLeaveOpen(true)}
+                  className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
+                >
+                  Leave Team
                 </Button>
               )}
             </div>
           </div>
 
-          <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap gap-1.5">
-            {squad.technologies.map((tech) => (
-              <Badge key={tech} tone="elevated">
-                {tech}
-              </Badge>
-            ))}
+          {(squad.technologies || []).length > 0 && (
+            <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap gap-1.5">
+              {squad.technologies.map((tech) => (
+                <Badge key={tech} tone="elevated">
+                  {tech}
+                </Badge>
+              ))}
+            </div>
+          )}
+            </div>
           </div>
         </section>
 
-        {/* Team Composition Visualization + Open Positions */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-7 forge-card rounded-2xl p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
+
+
+        {/* Merged Team Members & Role Slots */}
+        <section className="forge-card rounded-2xl p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
                 <h3
                   className="text-lg font-light text-[#F5F7F2]"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  Team Composition vs. Required Coverage
+                  Team Members ({members.length} / {maxMembers})
                 </h3>
-                <p className="text-xs text-[#A1AAA1] mt-0.5">
-                  Demo visualization highlighting covered skills and missing expertise
-                </p>
+                <Badge tone="neutral">Min {minMembers}</Badge>
+                {emptyMinSlotsCount > 0 && (
+                  <Badge tone="lime">{emptyMinSlotsCount} Empty Min Slot{emptyMinSlotsCount === 1 ? '' : 's'}</Badge>
+                )}
               </div>
-              <Badge tone="neutral">Mock Coverage</Badge>
+              <p className="text-xs text-[#68736A] mt-1">
+                Active members with their roles, minimum empty member slots ({minMembers - members.length > 0 ? `${minMembers - members.length} needed` : 'min met'}), and up to {maxMembers} total slots ({optionalRemainingSlots} unallocated).
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-              <div className="md:col-span-5">
-                <SkillRadarChart
-                  skills={existingCoverage}
-                  compareSkills={squad.requiredSkills}
-                  primaryLabel="Existing Team"
-                  compareLabel="Required"
-                  size={250}
-                />
+            {isManager && (
+              <button
+                type="button"
+                onClick={() => setRolesOpen(true)}
+                aria-label="Edit role positions and add roles up to max members"
+                title="Add or edit role positions"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#151E17] border border-[#C6F45B]/40 px-3.5 py-2 text-xs text-[#C6F45B] hover:bg-[#C6F45B]/15 transition-colors cursor-pointer shrink-0"
+              >
+                <PencilIcon className="w-3.5 h-3.5" />
+                <span>Add / Edit Roles</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {/* Filled Member Slots */}
+            {members.map((member) => {
+              const isSquadOwner = member.id === squad.leaderId;
+              return (
+                <div
+                  key={member.id}
+                  className="rounded-xl bg-[#0B100D] border border-white/10 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <UserAvatar
+                        src={member.avatar}
+                        initials={member.initials}
+                        alt={`${member.fullName} avatar`}
+                        className="w-10 h-10 rounded-lg bg-[#151E17] border border-[#C6F45B]/30"
+                        textClassName="text-xs font-mono text-[#C6F45B]"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-[#F5F7F2] truncate">
+                            {member.fullName}
+                          </span>
+                          {isSquadOwner && <Badge tone="lime">Lead</Badge>}
+                        </div>
+                        <div className="text-xs text-[#C6F45B] truncate">
+                          {isSquadOwner ? squad.leaderRole || member.positionTitle : member.positionTitle}
+                          <span className="text-[#68736A]"> · {member.role}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <Link
+                      to={`/profile/${member.username}`}
+                      className="text-xs text-[#C6F45B] hover:underline shrink-0"
+                    >
+                      Profile
+                    </Link>
+                  </div>
+
+                  {isManager && !isSquadOwner && (
+                    <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
+                      {isOwner ? (
+                        <select
+                          value={member.role}
+                          onChange={(e) => handleRoleChange(member.id, e.target.value)}
+                          aria-label={`Change role for ${member.fullName}`}
+                          className="rounded-lg bg-[#101812] border border-white/10 px-2 py-1 text-xs text-[#F5F7F2]"
+                        >
+                          <option value="Member">Member</option>
+                          <option value="Admin">Admin</option>
+                          <option value="Owner">Transfer Ownership</option>
+                        </select>
+                      ) : (
+                        <span className="text-[#68736A]">{member.role}</span>
+                      )}
+
+                      {(isOwner || member.role === 'Member') && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemove(member)}
+                          className="text-red-400 hover:text-red-300 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Named Open Role Slots */}
+            {namedOpenSlots.map((slot, idx) => {
+              const isEditingThis = editingSlotKey === slot.key;
+              return (
+                <div
+                  key={slot.key}
+                  className="rounded-xl bg-[#C6F45B]/5 border border-dashed border-[#C6F45B]/35 p-4 flex flex-col justify-between gap-3"
+                >
+                  {isEditingThis ? (
+                    <form
+                      onSubmit={(e) => handleSaveInlineSlot(e, { kind: 'named', roleIdx: slot.roleIdx })}
+                      className="space-y-2.5"
+                    >
+                      <input
+                        type="text"
+                        value={slotRoleInput}
+                        onChange={(e) => setSlotRoleInput(e.target.value)}
+                        placeholder="Specify role name"
+                        autoFocus
+                        className="w-full rounded-lg bg-[#0B100D] border border-white/15 px-2.5 py-1.5 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+                      />
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={slotSkillInput}
+                          onChange={(e) => setSlotSkillInput(e.target.value)}
+                          className="flex-1 rounded-lg bg-[#0B100D] border border-white/15 px-2 py-1.5 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+                        >
+                          {SKILL_KEYS.map((sk) => (
+                            <option key={sk} value={sk}>
+                              {sk}
+                            </option>
+                          ))}
+                        </select>
+                        <Button type="submit" variant="primary" size="sm" disabled={savingSlotInline}>
+                          Save
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setEditingSlotKey(null)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-lg bg-[#151E17] border border-dashed border-[#C6F45B]/45 flex items-center justify-center text-xs font-mono text-[#C6F45B] shrink-0">
+                            +{members.length + idx + 1}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[#F5F7F2] truncate">
+                              {slot.role}
+                            </div>
+                            <div className="text-[11px] text-[#A1AAA1]">
+                              Open Role · {slot.skill}
+                            </div>
+                          </div>
+                        </div>
+
+                        {isManager && (
+                          <button
+                            type="button"
+                            onClick={() => startInlineSlotEdit(slot.key, slot.role, slot.skill)}
+                            aria-label={`Edit role name for ${slot.role}`}
+                            title="Rename role"
+                            className="p-1.5 rounded-lg bg-[#151E17] border border-white/10 text-[#C6F45B] hover:border-[#C6F45B]/45 cursor-pointer shrink-0"
+                          >
+                            <PencilIcon className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <Badge tone="lime">Open Slot</Badge>
+                        {isManager && nonMembers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInviteDevId(nonMembers[0].id);
+                              setInviteRole(slot.role);
+                              setInviteOpen(true);
+                            }}
+                            className="text-xs text-[#C6F45B] hover:underline cursor-pointer"
+                          >
+                            Invite for Role →
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Unnamed Empty Minimum Member Slots */}
+            {Array.from({ length: unnamedEmptySlotsCount }).map((_, idx) => {
+              const slotNum = members.length + namedOpenSlots.length + idx + 1;
+              const slotKey = `unnamed-${idx}`;
+              const isEditingThis = editingSlotKey === slotKey;
+
+              return (
+                <div
+                  key={slotKey}
+                  className="rounded-xl bg-[#0B100D]/60 border border-dashed border-white/15 p-4 flex flex-col justify-between gap-3"
+                >
+                  {isEditingThis ? (
+                    <form
+                      onSubmit={(e) => handleSaveInlineSlot(e, { kind: 'unnamed' })}
+                      className="space-y-2.5"
+                    >
+                      <input
+                        type="text"
+                        value={slotRoleInput}
+                        onChange={(e) => setSlotRoleInput(e.target.value)}
+                        placeholder={`Specify role #${slotNum} (e.g. Backend Dev)`}
+                        autoFocus
+                        className="w-full rounded-lg bg-[#101812] border border-white/15 px-2.5 py-1.5 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+                      />
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={slotSkillInput}
+                          onChange={(e) => setSlotSkillInput(e.target.value)}
+                          className="flex-1 rounded-lg bg-[#101812] border border-white/15 px-2 py-1.5 text-xs text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+                        >
+                          {SKILL_KEYS.map((sk) => (
+                            <option key={sk} value={sk}>
+                              {sk}
+                            </option>
+                          ))}
+                        </select>
+                        <Button type="submit" variant="primary" size="sm" disabled={savingSlotInline}>
+                          Save
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setEditingSlotKey(null)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-lg bg-[#101812] border border-dashed border-white/20 flex items-center justify-center text-xs font-mono text-[#68736A] shrink-0">
+                            #{slotNum}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[#A1AAA1] truncate">
+                              Empty Member Slot
+                            </div>
+                            <div className="text-[11px] text-[#68736A]">
+                              Min requirement ({slotNum}/{minMembers})
+                            </div>
+                          </div>
+                        </div>
+
+                        {isManager && (
+                          <button
+                            type="button"
+                            onClick={() => startInlineSlotEdit(slotKey, '', 'Backend')}
+                            aria-label={`Specify role for empty slot ${slotNum}`}
+                            title="Specify role name"
+                            className="p-1.5 rounded-lg bg-[#151E17] border border-[#C6F45B]/35 text-[#C6F45B] hover:bg-[#C6F45B]/15 cursor-pointer shrink-0"
+                          >
+                            <PencilIcon className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <Badge tone="muted">Role Unassigned</Badge>
+                        {isManager && (
+                          <button
+                            type="button"
+                            onClick={() => startInlineSlotEdit(slotKey, '', 'Backend')}
+                            className="text-xs text-[#C6F45B] hover:underline cursor-pointer"
+                          >
+                            + Name Role
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Add Optional Role Slot Card (up to maxMembers) */}
+            {isManager && totalDisplayedSlots < maxMembers && (
+              <button
+                type="button"
+                onClick={() => setRolesOpen(true)}
+                className="rounded-xl bg-[#0B100D]/40 border border-dashed border-white/15 hover:border-[#C6F45B]/45 p-4 flex flex-col items-center justify-center text-center gap-1.5 transition-colors cursor-pointer min-h-[104px]"
+              >
+                <span className="text-sm font-medium text-[#C6F45B]">+ Add Role Slot</span>
+                <span className="text-[11px] text-[#68736A]">
+                  {maxMembers - totalDisplayedSlots} more optional slot{maxMembers - totalDisplayedSlots === 1 ? '' : 's'} (max {maxMembers})
+                </span>
+              </button>
+            )}
+          </div>
+        </section>
+        {/* Team Skill Matrix & Squad Completeness */}
+        <section className="forge-card rounded-2xl p-6 sm:p-7 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-wider text-[#C6F45B]">
+                Squad Intelligence &amp; Readiness
+              </div>
+              <h3
+                className="text-xl font-light text-[#F5F7F2] mt-1"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                Team Skill Matrix &amp; Squad Completeness
+              </h3>
+              <p className="text-xs text-[#A1AAA1] mt-0.5">
+                Combined member capability across 6 axes alongside headcount, role, and diversity readiness.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="rounded-xl bg-[#0B100D] border border-[#C6F45B]/35 px-3.5 py-2 flex items-center gap-2.5">
+                <span className="text-xs text-[#A1AAA1]">Squad Completeness</span>
+                <span className="text-sm font-mono font-semibold text-[#C6F45B]">
+                  {squadCompletenessPct}%
+                </span>
+              </div>
+              <Badge tone={minHeadcountMet && femaleConstraintMet ? 'lime' : 'neutral'} dot>
+                {members.length}/{maxMembers} Builders
+              </Badge>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            {/* Column 1: 6-Axis Radar */}
+            <div className="lg:col-span-4 rounded-xl bg-[#0B100D] border border-white/10 p-5 flex flex-col justify-between gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#F5F7F2]">6-Axis Team Shape</span>
+                <span className="text-[11px] font-mono text-[#C6F45B] bg-[#C6F45B]/10 border border-[#C6F45B]/25 rounded-md px-2 py-0.5">
+                  Peak: {strongestAxis} ({existingCoverage[strongestAxis]}/10)
+                </span>
               </div>
 
-              <div className="md:col-span-7 space-y-3">
+              <div className="flex justify-center py-1">
+                <SkillRadarChart skills={existingCoverage} size={235} />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/10 text-xs">
+                <div className="rounded-lg bg-[#101812] border border-white/10 px-3 py-2">
+                  <div className="text-[10px] text-[#68736A]">Team Avg Score</div>
+                  <div className="font-mono text-[#F5F7F2] mt-0.5">{teamSkillAvg} / 10</div>
+                </div>
+                <div className="rounded-lg bg-[#101812] border border-white/10 px-3 py-2">
+                  <div className="text-[10px] text-[#68736A]">Covered Axes (≥5)</div>
+                  <div className="font-mono text-[#C6F45B] mt-0.5">{coveredAxes.length} / 6</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Column 2: Dimension Proficiency Bars */}
+            <div className="lg:col-span-4 rounded-xl bg-[#0B100D] border border-white/10 p-5 flex flex-col justify-between gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#F5F7F2]">Dimension Breakdown</span>
+                <span className="text-[11px] font-mono text-[#A1AAA1]">
+                  {gapAxes.length === 0 ? 'All Balanced' : `${gapAxes.length} Gap${gapAxes.length === 1 ? '' : 's'}`}
+                </span>
+              </div>
+
+              <div className="space-y-3">
                 {SKILL_KEYS.map((key) => {
-                  const actual = existingCoverage[key] || 0;
-                  const req = squad.requiredSkills?.[key] || 0;
-                  const gap = req - actual;
+                  const score = existingCoverage[key] || 0;
+                  const isGap = score < 5;
+                  const tier =
+                    score >= 8
+                      ? 'Strong'
+                      : score >= 5
+                        ? 'Covered'
+                        : score >= 3
+                          ? 'Developing'
+                          : 'Gap';
+
                   return (
-                    <div key={key} className="space-y-1">
+                    <div key={key} className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-[#F5F7F2]">{key}</span>
-                        <span
-                          className={`font-mono ${
-                            gap > 1 ? 'text-amber-300' : 'text-[#C6F45B]'
-                          }`}
-                        >
-                          Team {actual} / Req {req} {gap > 1 ? `(Gap -${gap})` : '✓'}
-                        </span>
+                        <div className="flex items-center gap-2 font-mono text-[11px]">
+                          <span className={isGap ? 'text-amber-300' : 'text-[#A1AAA1]'}>
+                            {tier}
+                          </span>
+                          <span className={isGap ? 'text-amber-300' : 'text-[#C6F45B]'}>
+                            {score}/10
+                          </span>
+                        </div>
                       </div>
-                      <div className="relative w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
                         <div
-                          className="absolute inset-y-0 left-0 rounded-full bg-white/20"
-                          style={{ width: `${req * 10}%` }}
-                        />
-                        <div
-                          className="absolute inset-y-0 left-0 rounded-full bg-[#C6F45B]"
-                          style={{ width: `${actual * 10}%` }}
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            isGap ? 'bg-amber-400/80' : 'bg-[#C6F45B]'
+                          }`}
+                          style={{ width: `${Math.min(100, score * 10)}%` }}
                         />
                       </div>
                     </div>
                   );
                 })}
               </div>
-            </div>
-          </section>
 
-          {/* Open Positions */}
-          <section className="lg:col-span-5 forge-card rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3
-                className="text-lg font-light text-[#F5F7F2]"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                Open Positions
-              </h3>
-              {isOwner && <span className="text-[11px] text-[#68736A]">Click to toggle</span>}
+              <div className="rounded-lg bg-[#101812] border border-white/10 px-3 py-2 text-[11px] text-[#A1AAA1]">
+                <span className="text-[#68736A]">Priority Skill Gaps: </span>
+                <span className={gapAxes.length ? 'text-amber-300' : 'text-[#C6F45B]'}>
+                  {gapAxes.length ? gapAxes.join(', ') : 'None — strong 6-axis coverage'}
+                </span>
+              </div>
             </div>
 
-            <div className="space-y-2.5">
-              {squad.openRoles.map((item, idx) => {
-                const isOpen = item.status === 'Open';
-                return (
+            {/* Column 3: Squad Completeness Checklist */}
+            <div className="lg:col-span-4 rounded-xl bg-[#0B100D] border border-white/10 p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-[#F5F7F2]">Squad Completeness</span>
+                  <span className="text-base font-mono font-semibold text-[#C6F45B]">
+                    {squadCompletenessPct}%
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
                   <div
-                    key={`${item.role}-${idx}`}
-                    className={`rounded-xl p-3.5 border flex items-center justify-between gap-3 ${
-                      isOpen
-                        ? 'bg-[#C6F45B]/10 border-[#C6F45B]/30'
-                        : 'bg-[#0B100D] border-white/10'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-sm font-medium text-[#F5F7F2]">{item.role}</div>
-                      <div className="text-[11px] text-[#68736A]">Primary axis: {item.skill}</div>
-                    </div>
-
-                    {isOwner ? (
-                      <button
-                        type="button"
-                        onClick={() => toggleOpenRoleStatus(squad.id, idx)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-mono border cursor-pointer ${
-                          isOpen
-                            ? 'border-[#C6F45B]/40 text-[#C6F45B] bg-[#050907]'
-                            : 'border-white/15 text-[#A1AAA1] bg-[#101812]'
-                        }`}
-                      >
-                        {item.status}
-                      </button>
-                    ) : (
-                      <Badge tone={isOpen ? 'lime' : 'muted'}>{item.status}</Badge>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </div>
-
-        {/* Team Members */}
-        <section className="forge-card rounded-2xl p-6 space-y-4">
-          <h3
-            className="text-lg font-light text-[#F5F7F2]"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            Team Members ({members.length})
-          </h3>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {members.map((member) => (
-              <div
-                key={member.id}
-                className="rounded-xl bg-[#0B100D] border border-white/10 p-4 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <UserAvatar
-                    src={member.avatar}
-                    initials={member.initials}
-                    alt={`${member.fullName} avatar`}
-                    className="w-10 h-10 rounded-lg bg-[#151E17] border border-[#C6F45B]/30"
-                    textClassName="text-xs font-mono text-[#C6F45B]"
+                    className="h-full rounded-full bg-[#C6F45B] transition-all duration-500"
+                    style={{ width: `${squadCompletenessPct}%` }}
                   />
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#F5F7F2] truncate">
-                      {member.fullName}
-                    </div>
-                    <div className="text-xs text-[#A1AAA1] truncate">
-                      {member.primarySpecialization}
-                    </div>
-                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div className="rounded-lg bg-[#101812] border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[#A1AAA1]">Min Members</span>
+                  <span className={`font-mono ${minHeadcountMet ? 'text-[#C6F45B]' : 'text-amber-300'}`}>
+                    {members.length}/{minMembers} {minHeadcountMet ? '· Met' : `· Need ${minMembers - members.length}`}
+                  </span>
                 </div>
 
-                {isOwner && member.id !== 'dev-me' ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmRemove(member)}
-                    className="text-xs text-red-400 hover:text-red-300 cursor-pointer shrink-0"
-                  >
-                    Remove
-                  </button>
-                ) : (
-                  <Link
-                    to={`/profile/${member.username}`}
-                    className="text-xs text-[#C6F45B] hover:underline shrink-0"
-                  >
-                    Profile
-                  </Link>
-                )}
+                <div className="rounded-lg bg-[#101812] border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[#A1AAA1]">Role Slots Filled</span>
+                  <span className="font-mono text-[#F5F7F2]">
+                    {namedFilledSlots}/{Math.max(minMembers, namedTotalSlots)}{' '}
+                    <span className="text-[#68736A]">({namedTotalSlots}/{maxMembers} named)</span>
+                  </span>
+                </div>
+
+                <div className="rounded-lg bg-[#101812] border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[#A1AAA1]">Min Female Members</span>
+                  <span className={`font-mono ${femaleConstraintMet ? 'text-[#C6F45B]' : 'text-amber-300'}`}>
+                    {minFemale > 0
+                      ? `${femaleCount}/${minFemale} ${femaleConstraintMet ? '· Met' : `· Need ${minFemale - femaleCount}`}`
+                      : 'No minimum · Met'}
+                  </span>
+                </div>
+
+                <div className="rounded-lg bg-[#101812] border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[#A1AAA1]">Target Network</span>
+                  <span className="text-[#F5F7F2] truncate max-w-[165px]">
+                    {squad.targetNetwork === 'within_university'
+                      ? squad.universityName || 'Within University'
+                      : 'Any University'}
+                  </span>
+                </div>
+
+                <div className="rounded-lg bg-[#101812] border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[#A1AAA1]">Visibility State</span>
+                  <span className="font-mono text-[#F5F7F2] capitalize">
+                    {squad.visibility === 'private'
+                      ? 'Private (Full)'
+                      : members.length >= maxMembers
+                        ? 'Full · Ready for Private'
+                        : `Public (${maxMembers - members.length} open)`}
+                  </span>
+                </div>
               </div>
-            ))}
+
+              <div className="rounded-lg bg-[#151E17] border border-[#C6F45B]/25 px-3 py-2.5 text-[11px] text-[#A1AAA1] leading-relaxed">
+                {!minHeadcountMet
+                  ? `Recruit ${minMembers - members.length} more member${minMembers - members.length === 1 ? '' : 's'} to satisfy the minimum squad size.`
+                  : !femaleConstraintMet
+                    ? `Add ${minFemale - femaleCount} more female builder${minFemale - femaleCount === 1 ? '' : 's'} to meet squad diversity rules.`
+                    : gapAxes.length > 0
+                      ? `Minimum squad rules met. Consider adding ${gapAxes.slice(0, 2).join(' & ')} strength.`
+                      : 'All squad size, diversity, and 6-axis coverage criteria are satisfied.'}
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* Owner-Only Incoming Requests & Invitations */}
-        {isOwner && (
+        {/* Manager-Only Incoming Requests & Invitations */}
+        {isManager && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <section className="forge-card rounded-2xl p-6 space-y-4">
-              <h3
-                className="text-lg font-light text-[#F5F7F2]"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                Incoming Join Requests ({squad.incomingRequests?.length || 0})
+              <h3 className="text-base font-medium text-[#F5F7F2]">
+                Incoming Join Requests ({incomingRequests.filter((r) => r.status === 'pending').length})
               </h3>
-
-              {!squad.incomingRequests?.length ? (
-                <p className="text-xs text-[#68736A]">No incoming join requests right now.</p>
+              {incomingRequests.filter((r) => r.status === 'pending').length === 0 ? (
+                <p className="text-xs text-[#68736A]">No pending join requests right now.</p>
               ) : (
                 <div className="space-y-3">
-                  {squad.incomingRequests.map((req) => (
-                    <div
-                      key={req.id}
-                      className="rounded-xl bg-[#0B100D] border border-white/10 p-4 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-sm font-medium text-[#F5F7F2]">
-                            {req.developerName}
-                          </span>
-                          <span className="text-xs font-mono text-[#68736A] ml-2">
-                            @{req.username}
-                          </span>
+                  {incomingRequests
+                    .filter((r) => r.status === 'pending')
+                    .map((req) => (
+                      <div
+                        key={req.id}
+                        className="rounded-xl bg-[#0B100D] border border-white/10 p-4 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-sm font-medium text-[#F5F7F2]">
+                              {req.applicant?.fullName || 'Applicant'}
+                            </div>
+                            <div className="text-xs text-[#C6F45B]">Role: {req.role}</div>
+                          </div>
+                          {req.applicant?.username && (
+                            <Link
+                              to={`/profile/${req.applicant.username}`}
+                              className="text-xs text-[#A1AAA1] hover:text-[#C6F45B]"
+                            >
+                              @{req.applicant.username}
+                            </Link>
+                          )}
                         </div>
-                        <Badge tone="lime">{req.matchScore}% Fit</Badge>
+                        <p className="text-xs text-[#A1AAA1]">{req.intro}</p>
+                        {req.motivation && (
+                          <p className="text-[11px] text-[#68736A]">{req.motivation}</p>
+                        )}
+                        <div className="flex gap-2 pt-1">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => handleRequestDecision(req.id, 'accept')}
+                          >
+                            Accept Request
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleRequestDecision(req.id, 'reject')}
+                          >
+                            Reject
+                          </Button>
+                        </div>
                       </div>
-                      <div className="text-xs text-[#C6F45B]">Role: {req.role}</div>
-                      <p className="text-xs text-[#A1AAA1]">{req.intro}</p>
-                      <div className="flex justify-end gap-2 pt-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleIncomingRequest(squad.id, req.id, 'reject')}
-                        >
-                          Reject
-                        </Button>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => handleIncomingRequest(squad.id, req.id, 'accept')}
-                        >
-                          Accept
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
                 </div>
               )}
             </section>
 
             <section className="forge-card rounded-2xl p-6 space-y-4">
-              <h3
-                className="text-lg font-light text-[#F5F7F2]"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                Pending Invitations ({squad.pendingInvitations?.length || 0})
+              <h3 className="text-base font-medium text-[#F5F7F2]">
+                Pending Invitations ({pendingInvitations.filter((i) => i.status === 'pending').length})
               </h3>
-
-              {!squad.pendingInvitations?.length ? (
-                <p className="text-xs text-[#68736A]">No pending developer invitations.</p>
+              {pendingInvitations.filter((i) => i.status === 'pending').length === 0 ? (
+                <p className="text-xs text-[#68736A]">No outgoing invitations sent yet.</p>
               ) : (
                 <div className="space-y-2.5">
-                  {squad.pendingInvitations.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="rounded-xl bg-[#0B100D] border border-white/10 p-3.5 flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <div className="text-[#F5F7F2] font-medium">{inv.developerName}</div>
-                        <div className="text-[#68736A] mt-0.5">Role: {inv.role}</div>
+                  {pendingInvitations
+                    .filter((i) => i.status === 'pending')
+                    .map((inv) => (
+                      <div
+                        key={inv.id}
+                        className="rounded-xl bg-[#0B100D] border border-white/10 p-3.5 flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <div className="text-[#F5F7F2] font-medium">
+                            {inv.invitee?.fullName || 'Developer'}
+                          </div>
+                          <div className="text-[#68736A] mt-0.5">Role: {inv.role}</div>
+                        </div>
+                        <Badge tone="lime">{inv.status}</Badge>
                       </div>
-                      <span className="font-mono text-[#A1AAA1]">{inv.sentAt}</span>
-                    </div>
-                  ))}
+                    ))}
                 </div>
               )}
             </section>
@@ -461,64 +1104,39 @@ export function SquadDetailPage() {
         onSubmit={submitJoinRequest}
       />
 
-      {/* Edit Squad Modal */}
-      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit Squad Details" maxWidth="max-w-lg">
-        <form onSubmit={saveEdit} className="space-y-4">
-          <SquadAvatarPicker
-            value={editForm.avatar}
-            initials={squad.initials}
-            onChange={(nextAvatar) => setEditForm((prev) => ({ ...prev, avatar: nextAvatar }))}
-          />
-          <div>
-            <label htmlFor="ed-sq-name" className="block text-xs text-[#A1AAA1] mb-1.5">
-              Squad Name
-            </label>
-            <input
-              id="ed-sq-name"
-              type="text"
-              value={editForm.name}
-              onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-              className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="ed-sq-proj" className="block text-xs text-[#A1AAA1] mb-1.5">
-              Project Title
-            </label>
-            <input
-              id="ed-sq-proj"
-              type="text"
-              value={editForm.projectTitle}
-              onChange={(e) => setEditForm({ ...editForm, projectTitle: e.target.value })}
-              className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="ed-sq-desc" className="block text-xs text-[#A1AAA1] mb-1.5">
-              Description
-            </label>
-            <textarea
-              id="ed-sq-desc"
-              rows={3}
-              value={editForm.description}
-              onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-              className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none resize-none"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" size="sm" onClick={() => setEditOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm">
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <EditSquadModal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        squad={squad}
+        members={members}
+        isOwner={isOwner}
+        userUniversityId={userProfile.universityId}
+        userUniversityName={userProfile.university}
+        onSave={handleSaveSquad}
+      />
+
+      <RolePositionsModal
+        open={rolesOpen}
+        onClose={() => setRolesOpen(false)}
+        squad={squad}
+        onSave={handleSaveSquad}
+      />
+
+      <LeaveSquadModal
+        open={leaveOpen}
+        onClose={() => setLeaveOpen(false)}
+        squad={squad}
+        currentUserId={userProfile.id}
+        otherMembers={members.filter((m) => m.id !== userProfile.id)}
+        onConfirmLeave={async (squadId, nextLeaderId) => {
+          await leaveSquad(squadId, nextLeaderId);
+          navigate('/squads', { replace: true });
+        }}
+      />
 
       {/* Invite Developer Modal */}
       <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite Developer">
-        <form onSubmit={sendInvite} className="space-y-4">
+        <form onSubmit={handleSendInvite} className="space-y-4">
           <div>
             <label htmlFor="inv-dev" className="block text-xs text-[#A1AAA1] mb-1.5">
               Select Developer
@@ -531,7 +1149,7 @@ export function SquadDetailPage() {
             >
               {nonMembers.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.fullName} ({d.primarySpecialization})
+                  {d.fullName} (@{d.username})
                 </option>
               ))}
             </select>
@@ -552,8 +1170,15 @@ export function SquadDetailPage() {
             <Button variant="ghost" size="sm" onClick={() => setInviteOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              Send Invitation
+            <Button type="submit" variant="primary" size="sm" disabled={sendingInvite}>
+              {sendingInvite ? (
+                <span className="inline-flex items-center gap-2">
+                  <OrbitSpinner size="xs" tone="dark" />
+                  <span>Sending...</span>
+                </span>
+              ) : (
+                'Send Invitation'
+              )}
             </Button>
           </div>
         </form>
@@ -564,12 +1189,10 @@ export function SquadDetailPage() {
         open={Boolean(confirmRemove)}
         onClose={() => setConfirmRemove(null)}
         title="Remove Squad Member"
-        subtitle="This action removes the member from the current demo squad."
       >
         <div className="space-y-4">
           <p className="text-sm text-[#A1AAA1]">
-            Are you sure you want to remove{' '}
-            <strong className="text-[#F5F7F2]">{confirmRemove?.fullName}</strong> from{' '}
+            Remove <strong className="text-[#F5F7F2]">{confirmRemove?.fullName}</strong> from{' '}
             {squad.name}?
           </p>
           <div className="flex justify-end gap-2">
@@ -577,14 +1200,48 @@ export function SquadDetailPage() {
               Cancel
             </Button>
             <Button
-              variant="primary"
+              variant="secondary"
               size="sm"
-              onClick={() => {
-                removeSquadMember(squad.id, confirmRemove.id);
-                setConfirmRemove(null);
-              }}
+              onClick={handleConfirmRemove}
+              className="border-red-500/40 text-red-300 hover:bg-red-500/15"
             >
               Confirm Remove
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Confirm Delete Squad Modal */}
+      <Modal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title={`Delete ${squad.name}?`}
+        subtitle="This permanently deletes the squad and its pending requests/invitations."
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[#A1AAA1]">
+            Are you sure you want to permanently delete{' '}
+            <strong className="text-[#F5F7F2]">{squad.name}</strong>?
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={deletingSquad}
+              onClick={handleConfirmDeleteSquad}
+              className="border-red-500/40 text-red-300 hover:bg-red-500/15"
+            >
+              {deletingSquad ? (
+                <span className="inline-flex items-center gap-2">
+                  <OrbitSpinner size="xs" tone="lime" />
+                  <span>Deleting...</span>
+                </span>
+              ) : (
+                'Delete Squad'
+              )}
             </Button>
           </div>
         </div>

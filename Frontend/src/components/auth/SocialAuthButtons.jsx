@@ -1,6 +1,11 @@
 import React from 'react';
+import { authService } from '../../services/auth.service';
 
-export function SocialAuthButtons({ onPreviewAuth }) {
+export function SocialAuthButtons({ mode = 'login', redirect = '/dashboard', disabled = false }) {
+  function handleGitHubAuth() {
+    window.location.href = authService.getGitHubAuthUrl({ mode, redirect });
+  }
+
   return (
     <div className="space-y-3">
       <div className="relative py-2 flex items-center">
@@ -14,8 +19,9 @@ export function SocialAuthButtons({ onPreviewAuth }) {
       <div className="pb-1">
         <button
           type="button"
-          onClick={onPreviewAuth}
-          className="auth-github-btn group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F45B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B100D]"
+          disabled={disabled}
+          onClick={handleGitHubAuth}
+          className="auth-github-btn group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F45B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B100D] disabled:opacity-60"
         >
           <span className="relative z-10 flex items-center">
             <svg

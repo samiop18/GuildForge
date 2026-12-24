@@ -1,6 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { MenuIcon, SearchIcon, BellIcon } from '../common/Icons';
+import {
+  MenuIcon,
+  SearchIcon,
+  BellIcon,
+  UserIcon,
+  SparkIcon,
+  SidebarNavIcon,
+  LogoutIcon,
+} from '../common/Icons';
 import { UserAvatar } from '../common/UserAvatar';
 import { useGuildForge } from '../../context/GuildForgeContext';
 
@@ -8,6 +16,7 @@ export function TopNav({ pageTitle, searchQuery, onSearchChange, onOpenMobile })
   const navigate = useNavigate();
   const {
     userProfile,
+    logoutUser,
     notifications,
     unreadNotificationCount,
     markNotificationRead,
@@ -146,42 +155,62 @@ export function TopNav({ pageTitle, searchQuery, onSearchChange, onOpenMobile })
           </button>
 
           {userMenuOpen && (
-            <div className="absolute right-0 mt-2.5 w-52 rounded-2xl bg-[#0B100D] border border-white/10 shadow-2xl p-2 z-50 text-xs">
-              <div className="px-3 py-2 border-b border-white/10 mb-1">
-                <div className="font-medium text-[#F5F7F2] truncate">{userProfile.fullName}</div>
-                <div className="text-[#68736A] font-mono truncate">@{userProfile.username}</div>
+            <div className="absolute right-0 mt-2.5 w-60 rounded-2xl bg-[#0B100D] border border-white/12 shadow-2xl p-2.5 z-50 text-xs space-y-1.5">
+              <div className="px-2.5 py-2.5 rounded-xl bg-[#101812] border border-white/10 flex items-center gap-2.5">
+                <UserAvatar
+                  src={userProfile.avatar}
+                  initials={userProfile.initials}
+                  alt={`${userProfile.fullName} avatar`}
+                  className="w-9 h-9 rounded-lg bg-[#151E17] border border-[#C6F45B]/35 shrink-0"
+                  textClassName="text-xs font-mono font-medium text-[#C6F45B]"
+                />
+                <div className="min-w-0">
+                  <div className="font-medium text-[#F5F7F2] truncate">{userProfile.fullName}</div>
+                  <div className="text-[11px] text-[#68736A] font-mono truncate">
+                    @{userProfile.username}
+                  </div>
+                </div>
               </div>
-              <Link
-                to="/profile"
-                onClick={() => setUserMenuOpen(false)}
-                className="block rounded-lg px-3 py-2 text-[#A1AAA1] hover:text-[#F5F7F2] hover:bg-[#151E17]"
-              >
-                My Profile
-              </Link>
-              <Link
-                to="/activity"
-                onClick={() => setUserMenuOpen(false)}
-                className="block rounded-lg px-3 py-2 text-[#A1AAA1] hover:text-[#F5F7F2] hover:bg-[#151E17]"
-              >
-                Activity Feed
-              </Link>
-              <Link
-                to="/settings"
-                onClick={() => setUserMenuOpen(false)}
-                className="block rounded-lg px-3 py-2 text-[#A1AAA1] hover:text-[#F5F7F2] hover:bg-[#151E17]"
-              >
-                Settings
-              </Link>
-              <div className="border-t border-white/10 mt-1 pt-1">
+
+              <div className="space-y-0.5 pt-0.5">
+                <Link
+                  to="/profile"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#A1AAA1] hover:text-[#F5F7F2] hover:bg-[#151E17] transition-colors"
+                >
+                  <UserIcon className="w-4 h-4 text-[#C6F45B]" />
+                  <span>My Profile</span>
+                </Link>
+                <Link
+                  to="/profile/skills"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#A1AAA1] hover:text-[#F5F7F2] hover:bg-[#151E17] transition-colors"
+                >
+                  <SparkIcon className="w-4 h-4 text-[#C6F45B]" />
+                  <span>Skill Matrix</span>
+                </Link>
+                <Link
+                  to="/squads"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[#A1AAA1] hover:text-[#F5F7F2] hover:bg-[#151E17] transition-colors"
+                >
+                  <SidebarNavIcon name="squads" className="w-4 h-4 text-[#C6F45B]" />
+                  <span>My Squads</span>
+                </Link>
+              </div>
+
+              <div className="border-t border-white/10 pt-2">
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     setUserMenuOpen(false);
-                    navigate('/login');
+                    await logoutUser();
+                    navigate('/login', { replace: true });
                   }}
-                  className="w-full text-left rounded-lg px-3 py-2 text-red-400 hover:bg-white/5 cursor-pointer"
+                  className="w-full flex items-center justify-between rounded-xl px-3 py-2.5 bg-red-500/12 border border-red-500/35 text-red-300 font-medium hover:bg-red-500/20 hover:border-red-400/50 transition-colors cursor-pointer"
                 >
-                  Sign Out (Demo)
+                  <span>Log Out</span>
+                  <LogoutIcon className="w-4 h-4" />
                 </button>
               </div>
             </div>

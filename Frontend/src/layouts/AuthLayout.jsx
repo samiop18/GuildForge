@@ -34,15 +34,15 @@ export function AuthLayout({ title, subtitle, children, footerText, footerLinkTe
       </header>
 
       {/* Center Auth Card */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 lg:py-3">
-        <div className="w-full max-w-md lg:max-w-4xl">
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 lg:py-4">
+        <div className="w-full max-w-lg lg:max-w-5xl">
           <div className="auth-card-shell">
             <div className="auth-card__border" aria-hidden="true" />
 
-            <div className="auth-card p-6 sm:p-8 lg:px-9 lg:py-7">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 lg:items-center">
+            <div className="auth-card p-6 sm:p-8 lg:px-10 lg:py-8">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 lg:items-center">
                 {/* Left Column: Heading, Highlights & Switch Link */}
-                <div className="lg:col-span-5 flex flex-col justify-between space-y-4 lg:space-y-5">
+                <div className="lg:col-span-4 flex flex-col justify-between space-y-4 lg:space-y-5">
                   <div>
                     <h1
                       className="text-2xl sm:text-3xl font-light tracking-tight text-[#F5F7F2]"
@@ -88,7 +88,7 @@ export function AuthLayout({ title, subtitle, children, footerText, footerLinkTe
                 <hr className="auth-card-line lg:hidden" />
 
                 {/* Right Column: Form */}
-                <div className="lg:col-span-7 lg:border-l lg:border-white/10 lg:pl-8">
+                <div className="lg:col-span-8 lg:border-l lg:border-white/10 lg:pl-10">
                   {children}
                 </div>
 
@@ -108,10 +108,6 @@ export function AuthLayout({ title, subtitle, children, footerText, footerLinkTe
               </div>
             </div>
           </div>
-
-          <p className="text-center text-xs text-[#68736A] mt-3">
-            Frontend demonstration flow · No real account data is stored.
-          </p>
         </div>
       </main>
 
