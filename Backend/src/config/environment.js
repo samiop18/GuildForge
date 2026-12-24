@@ -17,15 +17,25 @@ function parseList(raw, fallback = []) {
     .filter(Boolean);
 }
 
-const corsOrigins = parseList(process.env.CLIENT_URL, ['http://localhost:5173']);
+function normalizeOriginList(raw, fallback = []) {
+  return parseList(raw, fallback).map((origin) => origin.replace(/\/+$/, ''));
+}
+
+const corsOrigins = normalizeOriginList(process.env.CLIENT_URL, ['http://localhost:5173']);
 
 export const env = {
   nodeEnv,
   isProduction: nodeEnv === 'production',
   isTest: nodeEnv === 'test',
   port: Number(process.env.PORT) || 3000,
-  backendUrl: process.env.BACKEND_URL || `http://localhost:${Number(process.env.PORT) || 3000}`,
-  frontendUrl: process.env.FRONTEND_URL || corsOrigins[0] || 'http://localhost:5173',
+  backendUrl: (
+    process.env.BACKEND_URL || `http://localhost:${Number(process.env.PORT) || 3000}`
+  )
+    .trim()
+    .replace(/\/+$/, ''),
+  frontendUrl: (process.env.FRONTEND_URL || corsOrigins[0] || 'http://localhost:5173')
+    .trim()
+    .replace(/\/+$/, ''),
   mongoUri: process.env.MONGODB_URI || process.env.MONGO_URI || '',
   mongoDnsServers: parseList(
     process.env.MONGO_DNS_SERVERS,
