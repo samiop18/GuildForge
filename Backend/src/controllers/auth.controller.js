@@ -33,21 +33,37 @@ function wantsJsonResponse(req) {
   );
 }
 
-function getOAuthStateCookieOptions() {
+function getOAuthStateCookieOptions(req = null) {
+  const forwardedProto = req?.headers?.['x-forwarded-proto'];
+  const secure = Boolean(
+    req?.secure ||
+      req?.protocol === 'https' ||
+      (typeof forwardedProto === 'string' && forwardedProto.split(',')[0].trim() === 'https') ||
+      env.isProduction ||
+      env.isHostedHttps
+  );
   return {
     httpOnly: true,
-    secure: env.isProduction,
-    sameSite: 'lax',
+    secure,
+    sameSite: secure ? 'none' : 'lax',
     path: '/',
     maxAge: 10 * 60 * 1000,
   };
 }
 
-function getClearOAuthStateCookieOptions() {
+function getClearOAuthStateCookieOptions(req = null) {
+  const forwardedProto = req?.headers?.['x-forwarded-proto'];
+  const secure = Boolean(
+    req?.secure ||
+      req?.protocol === 'https' ||
+      (typeof forwardedProto === 'string' && forwardedProto.split(',')[0].trim() === 'https') ||
+      env.isProduction ||
+      env.isHostedHttps
+  );
   return {
     httpOnly: true,
-    secure: env.isProduction,
-    sameSite: 'lax',
+    secure,
+    sameSite: secure ? 'none' : 'lax',
     path: '/',
   };
 }
@@ -91,13 +107,23 @@ function resolveVerifiedGitHubEmail(ghUser, emails) {
   return null;
 }
 
-function redirectToFrontend(res, path, params = {}) {
+function redirectToFrontend(res, path, params = {}, hashParams = {}) {
   const base = env.frontendUrl || env.corsOrigins[0] || 'http://localhost:5173';
   const url = new URL(path, base);
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && v !== '') {
       url.searchParams.set(k, String(v));
     }
+  }
+  const hashEntries = Object.entries(hashParams).filter(
+    ([, v]) => v !== undefined && v !== null && v !== ''
+  );
+  if (hashEntries.length > 0) {
+    const hashQuery = new URLSearchParams();
+    for (const [k, v] of hashEntries) {
+      hashQuery.set(k, String(v));
+    }
+    url.hash = hashQuery.toString();
   }
   return res.redirect(url.toString());
 }
@@ -122,9 +148,12 @@ async function issueAuthSession(req, res, user, authMethod = 'password') {
 
   const token = generateToken(user, authSession.sessionId);
   res.set('Cache-Control', 'no-store');
-  res.cookie(env.cookieName, token, getCookieOptions(expiresAt));
+  res.cookie(env.cookieName, token, getCookieOptions(expiresAt, req));
 
-  return buildAuthorizationPayload(user, authSession);
+  return {
+    authorization: buildAuthorizationPayload(user, authSession),
+    token,
+  };
 }
 
 export const registerUser = asyncHandler(async (req, res) => {
@@ -172,11 +201,12 @@ export const registerUser = asyncHandler(async (req, res) => {
   }
 
   const user = await User.create(userPayload);
-  const authorization = await issueAuthSession(req, res, user, 'register');
+  const { authorization, token } = await issueAuthSession(req, res, user, 'register');
 
   return sendSuccess(res, 201, 'Account registered successfully.', {
     user: serializePrivateUser(user),
     authorization,
+    token,
   });
 });
 
@@ -198,11 +228,12 @@ export const loginUser = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'This account has been deactivated.');
   }
 
-  const authorization = await issueAuthSession(req, res, user, 'password');
+  const { authorization, token } = await issueAuthSession(req, res, user, 'password');
 
   return sendSuccess(res, 200, 'Signed in successfully.', {
     user: serializePrivateUser(user),
     authorization,
+    token,
   });
 });
 
@@ -216,12 +247,12 @@ export const logoutUser = asyncHandler(async (req, res) => {
 
   res.set('Cache-Control', 'no-store');
   res.cookie(env.cookieName, '', {
-    ...getCookieOptions(new Date(0)),
+    ...getCookieOptions(new Date(0), req),
     maxAge: 0,
     expires: new Date(0),
   });
-  res.clearCookie(env.cookieName, getClearCookieOptions());
-  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions());
+  res.clearCookie(env.cookieName, getClearCookieOptions(req));
+  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions(req));
 
   return sendSuccess(res, 200, 'Logged out successfully.', null);
 });
@@ -238,12 +269,12 @@ export const logoutAllSessions = asyncHandler(async (req, res) => {
 
   res.set('Cache-Control', 'no-store');
   res.cookie(env.cookieName, '', {
-    ...getCookieOptions(new Date(0)),
+    ...getCookieOptions(new Date(0), req),
     maxAge: 0,
     expires: new Date(0),
   });
-  res.clearCookie(env.cookieName, getClearCookieOptions());
-  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions());
+  res.clearCookie(env.cookieName, getClearCookieOptions(req));
+  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions(req));
 
   return sendSuccess(res, 200, 'Logged out from all devices.', null);
 });
@@ -386,7 +417,7 @@ export const initiateGitHubOAuth = asyncHandler(async (req, res) => {
     { expiresIn: '10m' }
   );
 
-  res.cookie(env.oauthCookieName, stateToken, getOAuthStateCookieOptions());
+  res.cookie(env.oauthCookieName, stateToken, getOAuthStateCookieOptions(req));
 
   const authorizeUrl = buildGitHubAuthorizeUrl({ state, codeChallenge });
 
@@ -403,7 +434,7 @@ export const initiateGitHubOAuth = asyncHandler(async (req, res) => {
 export const handleGitHubCallback = asyncHandler(async (req, res) => {
   const { code, state, error: oauthError, error_description: oauthErrorDesc } = req.query || {};
   const rawStateCookie = req.cookies?.[env.oauthCookieName];
-  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions());
+  res.clearCookie(env.oauthCookieName, getClearOAuthStateCookieOptions(req));
 
   const jsonMode = wantsJsonResponse(req);
 
@@ -527,7 +558,7 @@ export const handleGitHubCallback = asyncHandler(async (req, res) => {
     user.github = buildGitHubSubdocument(ghUser, accessToken, user.github?.connectedAt);
     await user.save();
 
-    const authorization = await issueAuthSession(req, res, user, 'github');
+    const { authorization, token } = await issueAuthSession(req, res, user, 'github');
 
     if (jsonMode) {
       return sendSuccess(res, 200, 'Signed in with GitHub.', {
@@ -536,10 +567,11 @@ export const handleGitHubCallback = asyncHandler(async (req, res) => {
           _hasPassword: Boolean(user.password),
         }),
         authorization,
+        token,
       });
     }
 
-    return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'));
+    return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'), {}, { gf_token: token });
   }
 
   // Scenario C: New account via GitHub — verify email strictly and never auto-link to existing password account
@@ -578,7 +610,7 @@ export const handleGitHubCallback = asyncHandler(async (req, res) => {
     role: 'user',
   });
 
-  const authorization = await issueAuthSession(req, res, user, 'github');
+  const { authorization, token } = await issueAuthSession(req, res, user, 'github');
 
   if (jsonMode) {
     return sendSuccess(res, 201, 'Account created and signed in with GitHub.', {
@@ -587,8 +619,9 @@ export const handleGitHubCallback = asyncHandler(async (req, res) => {
         _hasPassword: false,
       }),
       authorization,
+      token,
     });
   }
 
-  return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'));
+  return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'), {}, { gf_token: token });
 });
