@@ -32,7 +32,7 @@ export function getCookieOptions(expiresAt = null, req = null) {
       : new Date(Date.now() + env.sessionTtlMs);
   const maxAge = Math.max(0, resolvedExpires.getTime() - Date.now());
   const secure = isSecureContext(req);
-  const sameSite = secure ? 'none' : 'lax';
+  const sameSite = secure && env.cookieSameSite === 'none' ? 'none' : 'lax';
 
   return {
     httpOnly: true,
@@ -46,7 +46,7 @@ export function getCookieOptions(expiresAt = null, req = null) {
 
 export function getClearCookieOptions(req = null) {
   const secure = isSecureContext(req);
-  const sameSite = secure ? 'none' : 'lax';
+  const sameSite = secure && env.cookieSameSite === 'none' ? 'none' : 'lax';
 
   return {
     httpOnly: true,

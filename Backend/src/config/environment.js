@@ -56,7 +56,7 @@ export const env = {
   jwtExpiresIn: '7d',
   cookieName: process.env.COOKIE_NAME || 'guildTokens',
   oauthCookieName: 'gf_oauth_state',
-  cookieSameSite: process.env.COOKIE_SAME_SITE || (isHostedHttps ? 'none' : 'lax'),
+  cookieSameSite: process.env.COOKIE_SAME_SITE || 'lax',
   corsOrigins,
   githubClientId: process.env.GITHUB_CLIENT_ID || '',
   githubClientSecret: process.env.GITHUB_CLIENT_SECRET || '',

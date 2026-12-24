@@ -9,11 +9,6 @@ import { authService } from '../services/auth.service';
 import { githubService } from '../services/github.service';
 import { userService } from '../services/user.service';
 import { discoveryService } from '../services/discovery.service';
-import {
-  clearStoredAuthToken,
-  consumeOAuthTokenFromHash,
-  setStoredAuthToken,
-} from '../services/api';
 import { squadService } from '../services/squad.service';
 import {
   mapApiSquadToUi,
@@ -219,7 +214,6 @@ export function GuildForgeProvider({ children }) {
 
   const hydrateSession = useCallback(async () => {
     setAuthLoading(true);
-    consumeOAuthTokenFromHash();
     try {
       const res = await authService.getMe();
       const mapped = mapApiUserToUi(res.data?.user);
@@ -230,7 +224,6 @@ export function GuildForgeProvider({ children }) {
       }
       return mapped;
     } catch {
-      clearStoredAuthToken();
       setAuthUser(null);
       setAuthorization(null);
       setSquads([]);
@@ -272,7 +265,6 @@ export function GuildForgeProvider({ children }) {
 
   // Auth actions
   const clearAuthState = useCallback(() => {
-    clearStoredAuthToken();
     setAuthUser(null);
     setAuthorization(null);
     setSquads([]);
@@ -285,9 +277,6 @@ export function GuildForgeProvider({ children }) {
   const loginUser = useCallback(
     async ({ identifier, password }) => {
       const res = await authService.login({ identifier, password });
-      if (res.data?.token) {
-        setStoredAuthToken(res.data.token);
-      }
       const mapped = mapApiUserToUi(res.data?.user);
       setAuthUser(mapped);
       setAuthorization(res.data?.authorization || null);
@@ -303,9 +292,6 @@ export function GuildForgeProvider({ children }) {
   const registerUser = useCallback(
     async (payload) => {
       const res = await authService.register(payload);
-      if (res.data?.token) {
-        setStoredAuthToken(res.data.token);
-      }
       const mapped = mapApiUserToUi(res.data?.user);
       setAuthUser(mapped);
       setAuthorization(res.data?.authorization || null);

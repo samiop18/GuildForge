@@ -1,50 +1,11 @@
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '');
+const envApiBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+const isHostedOrigin =
+  typeof window !== 'undefined' &&
+  window.location.hostname !== 'localhost' &&
+  window.location.hostname !== '127.0.0.1';
 
-const AUTH_TOKEN_KEY = 'gf_session_token';
-
-export function getStoredAuthToken() {
-  if (typeof window === 'undefined') return '';
-  try {
-    return window.localStorage.getItem(AUTH_TOKEN_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-export function setStoredAuthToken(token) {
-  if (typeof window === 'undefined' || !token) return;
-  try {
-    window.localStorage.setItem(AUTH_TOKEN_KEY, token);
-  } catch {
-    // Ignore storage quota / privacy mode errors; HttpOnly cookie remains primary
-  }
-}
-
-export function clearStoredAuthToken() {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(AUTH_TOKEN_KEY);
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-export function consumeOAuthTokenFromHash() {
-  if (typeof window === 'undefined' || !window.location.hash) return '';
-  const rawHash = window.location.hash.replace(/^#/, '');
-  const hashParams = new URLSearchParams(rawHash);
-  const token = hashParams.get('gf_token');
-  if (!token) return '';
-
-  setStoredAuthToken(token);
-  hashParams.delete('gf_token');
-  const nextHash = hashParams.toString();
-  const cleanUrl = `${window.location.pathname}${window.location.search}${nextHash ? `#${nextHash}` : ''}`;
-  window.history.replaceState(null, '', cleanUrl);
-  return token;
-}
+// In hosted production (e.g. Vercel), route through same-origin /api proxy so cookies stay first-party
+export const API_BASE_URL = isHostedOrigin ? '' : envApiBase || 'http://localhost:3000';
 
 export class ApiClientError extends Error {
   constructor(message, status = 500, errors = []) {
@@ -58,11 +19,6 @@ export class ApiClientError extends Error {
 export async function apiRequest(path, { method = 'GET', body, headers = {}, signal } = {}) {
   const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
   const reqHeaders = { ...headers };
-
-  const storedToken = getStoredAuthToken();
-  if (storedToken && !reqHeaders.Authorization) {
-    reqHeaders.Authorization = `Bearer ${storedToken}`;
-  }
 
   if (body !== undefined && !reqHeaders['Content-Type']) {
     reqHeaders['Content-Type'] = 'application/json';
@@ -97,7 +53,6 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
       !path.startsWith('/api/auth/register') &&
       !path.startsWith('/api/auth/me')
     ) {
-      clearStoredAuthToken();
       window.dispatchEvent(
         new CustomEvent('gf:auth-expired', {
           detail: { message: payload?.message || 'Your session expired.' },

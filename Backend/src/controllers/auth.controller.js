@@ -45,7 +45,7 @@ function getOAuthStateCookieOptions(req = null) {
   return {
     httpOnly: true,
     secure,
-    sameSite: secure ? 'none' : 'lax',
+    sameSite: secure && env.cookieSameSite === 'none' ? 'none' : 'lax',
     path: '/',
     maxAge: 10 * 60 * 1000,
   };
@@ -63,7 +63,7 @@ function getClearOAuthStateCookieOptions(req = null) {
   return {
     httpOnly: true,
     secure,
-    sameSite: secure ? 'none' : 'lax',
+    sameSite: secure && env.cookieSameSite === 'none' ? 'none' : 'lax',
     path: '/',
   };
 }
@@ -107,23 +107,13 @@ function resolveVerifiedGitHubEmail(ghUser, emails) {
   return null;
 }
 
-function redirectToFrontend(res, path, params = {}, hashParams = {}) {
+function redirectToFrontend(res, path, params = {}) {
   const base = env.frontendUrl || env.corsOrigins[0] || 'http://localhost:5173';
   const url = new URL(path, base);
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && v !== '') {
       url.searchParams.set(k, String(v));
     }
-  }
-  const hashEntries = Object.entries(hashParams).filter(
-    ([, v]) => v !== undefined && v !== null && v !== ''
-  );
-  if (hashEntries.length > 0) {
-    const hashQuery = new URLSearchParams();
-    for (const [k, v] of hashEntries) {
-      hashQuery.set(k, String(v));
-    }
-    url.hash = hashQuery.toString();
   }
   return res.redirect(url.toString());
 }
@@ -150,10 +140,7 @@ async function issueAuthSession(req, res, user, authMethod = 'password') {
   res.set('Cache-Control', 'no-store');
   res.cookie(env.cookieName, token, getCookieOptions(expiresAt, req));
 
-  return {
-    authorization: buildAuthorizationPayload(user, authSession),
-    token,
-  };
+  return buildAuthorizationPayload(user, authSession);
 }
 
 export const registerUser = asyncHandler(async (req, res) => {
@@ -201,12 +188,11 @@ export const registerUser = asyncHandler(async (req, res) => {
   }
 
   const user = await User.create(userPayload);
-  const { authorization, token } = await issueAuthSession(req, res, user, 'register');
+  const authorization = await issueAuthSession(req, res, user, 'register');
 
   return sendSuccess(res, 201, 'Account registered successfully.', {
     user: serializePrivateUser(user),
     authorization,
-    token,
   });
 });
 
@@ -228,12 +214,11 @@ export const loginUser = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'This account has been deactivated.');
   }
 
-  const { authorization, token } = await issueAuthSession(req, res, user, 'password');
+  const authorization = await issueAuthSession(req, res, user, 'password');
 
   return sendSuccess(res, 200, 'Signed in successfully.', {
     user: serializePrivateUser(user),
     authorization,
-    token,
   });
 });
 
@@ -558,7 +543,7 @@ export const handleGitHubCallback = asyncHandler(async (req, res) => {
     user.github = buildGitHubSubdocument(ghUser, accessToken, user.github?.connectedAt);
     await user.save();
 
-    const { authorization, token } = await issueAuthSession(req, res, user, 'github');
+    const authorization = await issueAuthSession(req, res, user, 'github');
 
     if (jsonMode) {
       return sendSuccess(res, 200, 'Signed in with GitHub.', {
@@ -567,11 +552,10 @@ export const handleGitHubCallback = asyncHandler(async (req, res) => {
           _hasPassword: Boolean(user.password),
         }),
         authorization,
-        token,
       });
     }
 
-    return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'), {}, { gf_token: token });
+    return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'));
   }
 
   // Scenario C: New account via GitHub — verify email strictly and never auto-link to existing password account
@@ -610,7 +594,7 @@ export const handleGitHubCallback = asyncHandler(async (req, res) => {
     role: 'user',
   });
 
-  const { authorization, token } = await issueAuthSession(req, res, user, 'github');
+  const authorization = await issueAuthSession(req, res, user, 'github');
 
   if (jsonMode) {
     return sendSuccess(res, 201, 'Account created and signed in with GitHub.', {
@@ -619,9 +603,8 @@ export const handleGitHubCallback = asyncHandler(async (req, res) => {
         _hasPassword: false,
       }),
       authorization,
-      token,
     });
   }
 
-  return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'), {}, { gf_token: token });
+  return redirectToFrontend(res, sanitizeRedirectPath(statePayload.redirectPath, '/dashboard'));
 });
