@@ -1,12 +1,18 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
 import { useGuildForge } from '../context/GuildForgeContext';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
-import { BellIcon, CloseIcon } from '../components/common/Icons';
+import { UserAvatar } from '../components/common/UserAvatar';
+import { BellIcon } from '../components/common/Icons';
 
-const FILTER_TABS = ['All', 'Unread', 'Invitations', 'Projects', 'Messages'];
+const FILTER_TABS = [
+  { key: 'all', label: 'All' },
+  { key: 'pending', label: 'Pending' },
+  { key: 'accepted', label: 'Accepted' },
+  { key: 'rejected', label: 'Declined' },
+];
 const GROUPS = ['Today', 'Yesterday', 'Earlier'];
 
 export function NotificationsPage() {
@@ -15,21 +21,35 @@ export function NotificationsPage() {
     notifications,
     unreadNotificationCount,
     markNotificationRead,
-    markAllNotificationsRead,
-    deleteNotification,
+    respondToInvitation,
+    refreshInvitations,
+    addToast,
   } = useGuildForge();
 
-  const [filter, setFilter] = useState('All');
+  const [filter, setFilter] = useState('all');
+  const [busyId, setBusyId] = useState('');
+
+  useEffect(() => {
+    void refreshInvitations();
+  }, [refreshInvitations]);
 
   const filtered = useMemo(() => {
-    return notifications.filter((n) => {
-      if (filter === 'Unread') return !n.read;
-      if (filter === 'All') return true;
-      return n.category === filter;
-    });
+    if (filter === 'all') return notifications;
+    return notifications.filter((n) => n.status === filter);
   }, [notifications, filter]);
 
-  function handleOpenNotification(notif) {
+  async function handleRespond(invId, accept) {
+    setBusyId(invId);
+    try {
+      await respondToInvitation(invId, accept);
+    } catch (err) {
+      addToast(err.message || 'Unable to update invitation.', 'neutral');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  function handleOpenSquad(notif) {
     if (!notif.read) markNotificationRead(notif.id);
     if (notif.link) navigate(notif.link);
   }
@@ -45,47 +65,52 @@ export function NotificationsPage() {
                 className="text-2xl sm:text-3xl font-light text-[#F5F7F2]"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Notifications <span className="text-[#C6F45B]">Center</span>
+                Squad <span className="text-[#C6F45B]">Invitations</span>
               </h2>
-              <Badge tone="lime">{unreadNotificationCount} Unread</Badge>
+              <Badge tone="lime">{unreadNotificationCount} Pending</Badge>
             </div>
             <p className="text-sm text-[#A1AAA1] mt-1">
-              Stay synced on squad invitations, task updates, and messages.
+              Incoming squad invitations sent to you by squad leaders.
             </p>
           </div>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={unreadNotificationCount === 0}
-            onClick={markAllNotificationsRead}
-          >
-            Mark All as Read
+          <Button variant="secondary" size="sm" onClick={() => void refreshInvitations()}>
+            Refresh
           </Button>
         </section>
 
-        {/* Filter Pills */}
+        {/* Status Filter Pills */}
         <div className="flex flex-wrap items-center gap-2">
           {FILTER_TABS.map((tab) => (
             <button
-              key={tab}
+              key={tab.key}
               type="button"
-              onClick={() => setFilter(tab)}
+              onClick={() => setFilter(tab.key)}
               className={`px-3.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
-                filter === tab
+                filter === tab.key
                   ? 'bg-[#C6F45B] text-[#050907] font-medium'
                   : 'bg-[#101812] border border-white/10 text-[#A1AAA1] hover:text-[#F5F7F2]'
               }`}
             >
-              {tab}
+              {tab.label}
             </button>
           ))}
         </div>
 
-        {/* Grouped List */}
+        {/* Grouped Invitations */}
         {filtered.length === 0 ? (
-          <div className="forge-card rounded-2xl p-8 text-center text-sm text-[#A1AAA1]">
-            No notifications match the selected filter.
+          <div className="forge-card rounded-2xl p-10 text-center space-y-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#151E17] border border-white/10 flex items-center justify-center mx-auto text-[#68736A]">
+              <BellIcon className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-light text-[#F5F7F2]">
+              {notifications.length === 0
+                ? 'No squad invitations yet'
+                : 'No invitations match this filter'}
+            </h3>
+            <p className="text-xs text-[#A1AAA1]">
+              When a squad owner invites you to join their team, it will appear here.
+            </p>
           </div>
         ) : (
           <div className="space-y-6">
@@ -98,73 +123,81 @@ export function NotificationsPage() {
                     {group}
                   </h3>
                   <div className="space-y-2.5">
-                    {items.map((notif) => (
-                      <article
-                        key={notif.id}
-                        className={`forge-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                          !notif.read ? 'border-[#C6F45B]/35' : ''
-                        }`}
-                      >
-                        <div className="flex items-start gap-3.5 min-w-0">
-                          <div
-                            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                              !notif.read
-                                ? 'bg-[#C6F45B]/15 border-[#C6F45B]/40 text-[#C6F45B]'
-                                : 'bg-[#0B100D] border-white/10 text-[#68736A]'
-                            }`}
-                          >
-                            <BellIcon className="w-4 h-4" />
+                    {items.map((notif) => {
+                      const isPending = notif.status === 'pending';
+                      const isBusy = busyId === notif.id;
+                      const statusTone =
+                        notif.status === 'accepted' || isPending ? 'lime' : 'neutral';
+
+                      return (
+                        <article
+                          key={notif.id}
+                          className={`forge-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                            isPending ? 'border-[#C6F45B]/35' : ''
+                          }`}
+                        >
+                          <div className="flex items-start gap-3.5 min-w-0">
+                            <UserAvatar
+                              src={notif.squad?.logo || notif.inviter?.avatar}
+                              initials={notif.squad?.initials || 'SQ'}
+                              alt={notif.squad?.name || 'Squad'}
+                              className="w-11 h-11 rounded-xl bg-[#151E17] border border-[#C6F45B]/35 shrink-0"
+                              textClassName="text-xs font-mono text-[#C6F45B]"
+                            />
+
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenSquad(notif)}
+                                  className="text-sm font-medium text-[#F5F7F2] hover:text-[#C6F45B] text-left cursor-pointer transition-colors"
+                                >
+                                  {notif.title}
+                                </button>
+                                <Badge tone={statusTone} className="capitalize">
+                                  {notif.status === 'rejected' ? 'Declined' : notif.status}
+                                </Badge>
+                              </div>
+                              <p className="text-xs text-[#A1AAA1]">{notif.description}</p>
+                              <div className="text-[11px] font-mono text-[#68736A]">
+                                {notif.actor} · {notif.timestamp}
+                              </div>
+                            </div>
                           </div>
 
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenNotification(notif)}
-                                className="text-sm font-medium text-[#F5F7F2] hover:text-[#C6F45B] text-left cursor-pointer transition-colors"
-                              >
-                                {notif.title}
-                              </button>
-                              {!notif.read && (
-                                <span className="w-2 h-2 rounded-full bg-[#C6F45B]" />
-                              )}
-                              <Badge tone="neutral">{notif.category}</Badge>
-                            </div>
-                            <p className="text-xs text-[#A1AAA1]">{notif.description}</p>
-                            <div className="text-[11px] font-mono text-[#68736A]">
-                              {notif.actor} · {notif.timestamp}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                          {!notif.read && (
+                          <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-center">
+                            {isPending && (
+                              <>
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  disabled={isBusy}
+                                  onClick={() => handleRespond(notif.id, true)}
+                                >
+                                  {isBusy ? 'Processing...' : 'Accept'}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={isBusy}
+                                  onClick={() => handleRespond(notif.id, false)}
+                                  className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
+                                >
+                                  Decline
+                                </Button>
+                              </>
+                            )}
                             <Button
-                              variant="ghost"
+                              variant="secondary"
                               size="sm"
-                              onClick={() => markNotificationRead(notif.id)}
+                              onClick={() => handleOpenSquad(notif)}
                             >
-                              Mark Read
+                              View Squad
                             </Button>
-                          )}
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleOpenNotification(notif)}
-                          >
-                            Open
-                          </Button>
-                          <button
-                            type="button"
-                            onClick={() => deleteNotification(notif.id)}
-                            aria-label={`Delete notification ${notif.title}`}
-                            className="p-2 rounded-lg text-[#68736A] hover:text-red-400 hover:bg-white/5 cursor-pointer"
-                          >
-                            <CloseIcon className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </article>
-                    ))}
+                          </div>
+                        </article>
+                      );
+                    })}
                   </div>
                 </section>
               );

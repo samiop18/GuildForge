@@ -20,6 +20,7 @@ export function TopNav({ pageTitle, searchQuery, onSearchChange, onOpenMobile })
     notifications,
     unreadNotificationCount,
     markNotificationRead,
+    refreshInvitations,
   } = useGuildForge();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -75,13 +76,17 @@ export function TopNav({ pageTitle, searchQuery, onSearchChange, onOpenMobile })
           />
         </div>
 
-        {/* Notifications */}
+        {/* Notifications (Actual Squad Invitations) */}
         <div className="relative" ref={notifRef}>
           <button
             type="button"
-            onClick={() => setNotifOpen((prev) => !prev)}
+            onClick={() => {
+              const next = !notifOpen;
+              setNotifOpen(next);
+              if (next) void refreshInvitations();
+            }}
             className="relative p-2 rounded-xl bg-[#101812] border border-white/10 text-[#A1AAA1] hover:text-[#F5F7F2] hover:border-white/20 transition-colors cursor-pointer"
-            aria-label={`Notifications (${unreadNotificationCount} unread)`}
+            aria-label={`Invitations (${unreadNotificationCount} unread)`}
             aria-expanded={notifOpen}
           >
             <BellIcon className="w-4 h-4" />
@@ -96,7 +101,7 @@ export function TopNav({ pageTitle, searchQuery, onSearchChange, onOpenMobile })
             <div className="absolute right-0 mt-2.5 w-80 rounded-2xl bg-[#0B100D] border border-white/10 shadow-2xl p-3 z-50">
               <div className="flex items-center justify-between px-2 pb-2 mb-2 border-b border-white/10">
                 <span className="text-xs font-medium text-[#F5F7F2]">
-                  Notifications ({unreadNotificationCount} unread)
+                  Squad Invitations ({unreadNotificationCount} pending)
                 </span>
                 <Link
                   to="/notifications"
@@ -107,29 +112,40 @@ export function TopNav({ pageTitle, searchQuery, onSearchChange, onOpenMobile })
                 </Link>
               </div>
               <div className="space-y-2 max-h-64 overflow-y-auto">
-                {notifications.slice(0, 4).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      markNotificationRead(item.id);
-                      setNotifOpen(false);
-                      if (item.link) navigate(item.link);
-                    }}
-                    className={`w-full text-left rounded-xl p-2.5 border text-xs transition-colors cursor-pointer ${!item.read
-                        ? 'bg-[#151E17] border-[#C6F45B]/30'
-                        : 'bg-[#101812] border-white/5 hover:border-white/15'
+                {notifications.length === 0 ? (
+                  <div className="rounded-xl bg-[#101812] border border-white/5 p-3 text-xs text-[#A1AAA1] text-center">
+                    No squad invitations right now.
+                  </div>
+                ) : (
+                  notifications.slice(0, 5).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        markNotificationRead(item.id);
+                        setNotifOpen(false);
+                        navigate('/notifications');
+                      }}
+                      className={`w-full text-left rounded-xl p-2.5 border text-xs transition-colors cursor-pointer ${
+                        item.status === 'pending' && !item.read
+                          ? 'bg-[#151E17] border-[#C6F45B]/30'
+                          : 'bg-[#101812] border-white/5 hover:border-white/15'
                       }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#F5F7F2] font-medium truncate">{item.title}</span>
-                      {!item.read && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#C6F45B] shrink-0" />
-                      )}
-                    </div>
-                    <div className="text-[#68736A] mt-1">{item.timestamp}</div>
-                  </button>
-                ))}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#F5F7F2] font-medium truncate">{item.title}</span>
+                        {item.status === 'pending' && !item.read && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#C6F45B] shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[#A1AAA1] mt-1 truncate">{item.description}</div>
+                      <div className="flex items-center justify-between text-[11px] text-[#68736A] mt-1">
+                        <span>{item.timestamp}</span>
+                        <span className="capitalize font-mono text-[#C6F45B]">{item.status}</span>
+                      </div>
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           )}

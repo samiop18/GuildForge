@@ -3,7 +3,6 @@ import { SKILL_KEYS } from '../data/skillDimensions';
 import { INITIAL_WORKSPACE_PROJECTS } from '../data/workspaceProjects';
 import { INITIAL_TASKS } from '../data/tasks';
 import { INITIAL_CONVERSATIONS } from '../data/messages';
-import { INITIAL_NOTIFICATIONS } from '../data/notifications';
 import { INITIAL_ACTIVITIES } from '../data/activities';
 import { authService } from '../services/auth.service';
 import { githubService } from '../services/github.service';
@@ -23,9 +22,28 @@ const STORAGE_KEYS = {
   projects: 'guildforge_projects_v3',
   tasks: 'guildforge_tasks_v3',
   messages: 'guildforge_messages_v3',
-  notifications: 'guildforge_notifications_v3',
   activities: 'guildforge_activities_v3',
 };
+
+function formatInvitationDateGroup(isoDate) {
+  if (!isoDate) return 'Earlier';
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return 'Earlier';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOfToday - startOfDay) / 86400000);
+  if (diffDays <= 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  return 'Earlier';
+}
+
+function formatInvitationTime(isoDate) {
+  if (!isoDate) return 'Just now';
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return 'Recently';
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
 
 const EMPTY_PROFILE = {
   id: '',
@@ -133,9 +151,8 @@ export function GuildForgeProvider({ children }) {
   const [conversations, setConversations] = useState(() =>
     readStorage(STORAGE_KEYS.messages, INITIAL_CONVERSATIONS)
   );
-  const [notifications, setNotifications] = useState(() =>
-    readStorage(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS)
-  );
+  const [readNotificationIds, setReadNotificationIds] = useState([]);
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState([]);
   const [activities, setActivities] = useState(() =>
     readStorage(STORAGE_KEYS.activities, INITIAL_ACTIVITIES)
   );
@@ -179,12 +196,20 @@ export function GuildForgeProvider({ children }) {
       localStorage.setItem(STORAGE_KEYS.projects, JSON.stringify(workspaceProjects));
       localStorage.setItem(STORAGE_KEYS.tasks, JSON.stringify(tasks));
       localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(conversations));
-      localStorage.setItem(STORAGE_KEYS.notifications, JSON.stringify(notifications));
       localStorage.setItem(STORAGE_KEYS.activities, JSON.stringify(activities));
     } catch {
       // Ignore storage quota errors
     }
-  }, [workspaceProjects, tasks, conversations, notifications, activities]);
+  }, [workspaceProjects, tasks, conversations, activities]);
+
+  const refreshInvitations = useCallback(async () => {
+    try {
+      const res = await squadService.getMyInvitations();
+      setIncomingInvitations(res.data?.invitations || []);
+    } catch {
+      // Ignore silent refresh failures
+    }
+  }, []);
 
   const refreshEcosystemData = useCallback(async () => {
     const [mySquadsRes, discoverSquadsRes, reqsRes, invsRes, devsRes] = await Promise.allSettled([
@@ -963,8 +988,39 @@ export function GuildForgeProvider({ children }) {
     [authUser?.id, conversations, addToast]
   );
 
+  const notifications = useMemo(() => {
+    return (incomingInvitations || [])
+      .filter((inv) => inv && !dismissedNotificationIds.includes(inv.id))
+      .map((inv) => {
+        const inviterName = inv.inviter?.fullName || inv.inviter?.username || 'A squad lead';
+        const squadName = inv.squad?.name || 'a squad';
+        const roleLabel = inv.role || 'Collaborator';
+        const isPending = inv.status === 'pending';
+        return {
+          id: inv.id,
+          invitationId: inv.id,
+          squadId: inv.squadId,
+          squad: inv.squad,
+          inviter: inv.inviter,
+          role: roleLabel,
+          status: inv.status || 'pending',
+          category: 'Invitations',
+          title: `${inviterName} invited you to ${squadName}`,
+          description: `Role: ${roleLabel}${
+            inv.squad?.projectTitle ? ` · Project: ${inv.squad.projectTitle}` : ''
+          }`,
+          actor: inv.inviter?.username ? `@${inv.inviter.username}` : inviterName,
+          timestamp: formatInvitationTime(inv.createdAt),
+          createdAt: inv.createdAt,
+          group: formatInvitationDateGroup(inv.createdAt),
+          read: !isPending || readNotificationIds.includes(inv.id),
+          link: inv.squadId ? `/squads/${inv.squadId}` : '/squads',
+        };
+      });
+  }, [incomingInvitations, readNotificationIds, dismissedNotificationIds]);
+
   const unreadNotificationCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
+    () => notifications.filter((n) => n.status === 'pending' && !n.read).length,
     [notifications]
   );
 
@@ -974,20 +1030,20 @@ export function GuildForgeProvider({ children }) {
   );
 
   const markNotificationRead = useCallback((notifId) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
-    );
+    setReadNotificationIds((prev) => (prev.includes(notifId) ? prev : [...prev, notifId]));
   }, []);
 
   const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    addToast('All notifications marked as read.');
-  }, [addToast]);
+    setReadNotificationIds((prev) => [
+      ...new Set([...prev, ...notifications.map((n) => n.id)]),
+    ]);
+    addToast('All invitations marked as read.');
+  }, [notifications, addToast]);
 
   const deleteNotification = useCallback(
     (notifId) => {
-      setNotifications((prev) => prev.filter((n) => n.id !== notifId));
-      addToast('Notification removed.', 'neutral');
+      setDismissedNotificationIds((prev) => (prev.includes(notifId) ? prev : [...prev, notifId]));
+      addToast('Invitation hidden from notifications.', 'neutral');
     },
     [addToast]
   );
@@ -1004,6 +1060,7 @@ export function GuildForgeProvider({ children }) {
     logoutUser,
     logoutAllDevices,
     refreshEcosystemData,
+    refreshInvitations,
     userProfile,
     developers,
     squads,
