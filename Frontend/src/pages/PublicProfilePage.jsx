@@ -7,7 +7,7 @@ import { SkillRadarChart } from '../components/skills/SkillRadarChart';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { ForgeLoadingPanel } from '../components/common/Loaders';
-import { Modal } from '../components/common/Modal';
+import { InviteDeveloperModal } from '../components/discovery/InviteDeveloperModal';
 import { UserAvatar } from '../components/common/UserAvatar';
 import { FemaleIcon, MaleIcon } from '../components/common/Icons';
 import { discoveryService } from '../services/discovery.service';
@@ -22,16 +22,12 @@ export function PublicProfilePage() {
     connectedDevIds,
     toggleConnection,
     inviteDeveloperToSquad,
-    addToast,
   } = useGuildForge();
 
   const [developer, setDeveloper] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [selectedSquadId, setSelectedSquadId] = useState('');
-  const [selectedRole, setSelectedRole] = useState('Collaborator');
-  const [inviting, setInviting] = useState(false);
 
   const isOwnProfile = username?.toLowerCase() === userProfile.username?.toLowerCase();
 
@@ -61,21 +57,6 @@ export function PublicProfilePage() {
   }, [username]);
 
   const myOwnedSquads = squads.filter((s) => s.isCreatedByMe || s.myPermissionRole === 'Admin');
-
-  async function handleSendInvite(e) {
-    e.preventDefault();
-    const targetId = selectedSquadId || myOwnedSquads[0]?.id;
-    if (!targetId || !developer) return;
-    setInviting(true);
-    try {
-      await inviteDeveloperToSquad(targetId, developer, selectedRole);
-      setInviteOpen(false);
-    } catch (err) {
-      addToast(err.message || 'Failed to send invitation.', 'neutral');
-    } finally {
-      setInviting(false);
-    }
-  }
 
   if (loading) {
     return (
@@ -240,14 +221,7 @@ export function PublicProfilePage() {
                   </Button>
 
                   {myOwnedSquads.length > 0 && (
-                    <Button
-                      variant="primary"
-                      size="md"
-                      onClick={() => {
-                        setSelectedSquadId(myOwnedSquads[0].id);
-                        setInviteOpen(true);
-                      }}
-                    >
+                    <Button variant="primary" size="md" onClick={() => setInviteOpen(true)}>
                       Invite to Squad
                     </Button>
                   )}
@@ -410,53 +384,13 @@ export function PublicProfilePage() {
       </div>
 
       {/* Invite Modal */}
-      <Modal
+      <InviteDeveloperModal
+        developer={developer}
+        squads={squads}
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
-        title={`Invite ${developer.fullName} to Squad`}
-      >
-        <form onSubmit={handleSendInvite} className="space-y-4">
-          <div>
-            <label htmlFor="invite-squad" className="block text-xs text-[#A1AAA1] mb-1.5">
-              Select Squad
-            </label>
-            <select
-              id="invite-squad"
-              value={selectedSquadId}
-              onChange={(e) => setSelectedSquadId(e.target.value)}
-              className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-            >
-              {myOwnedSquads.map((sq) => (
-                <option key={sq.id} value={sq.id}>
-                  {sq.name} ({sq.projectTitle})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="invite-role" className="block text-xs text-[#A1AAA1] mb-1.5">
-              Role in Squad
-            </label>
-            <input
-              id="invite-role"
-              type="text"
-              value={selectedRole}
-              onChange={(e) => setSelectedRole(e.target.value)}
-              className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" size="sm" onClick={() => setInviteOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={inviting}>
-              {inviting ? 'Sending...' : 'Send Invitation'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        onInvite={inviteDeveloperToSquad}
+      />
     </AppLayout>
   );
 }

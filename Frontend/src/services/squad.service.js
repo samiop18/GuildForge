@@ -44,6 +44,10 @@ export const squadService = {
     return apiRequest('/api/squads/my-join-requests');
   },
 
+  async getIncomingLeaderJoinRequests() {
+    return apiRequest('/api/squads/incoming-join-requests');
+  },
+
   async getMyInvitations() {
     return apiRequest('/api/squads/my-invitations');
   },
@@ -56,9 +60,10 @@ export const squadService = {
     return apiRequest(`/api/squads/${squadId}/join-requests`);
   },
 
-  async acceptJoinRequest(squadId, requestId) {
+  async acceptJoinRequest(squadId, requestId, assignedRole) {
     return apiRequest(`/api/squads/${squadId}/join-requests/${requestId}/accept`, {
       method: 'PATCH',
+      body: assignedRole ? { assignedRole } : {},
     });
   },
 

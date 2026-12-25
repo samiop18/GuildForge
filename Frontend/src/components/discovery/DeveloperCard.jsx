@@ -46,6 +46,7 @@ export function DeveloperCard({
   viewerSkills,
   isConnected,
   onToggleConnect,
+  onInvite,
   viewMode = 'grid',
 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -260,25 +261,36 @@ export function DeveloperCard({
           </span>
         )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onInvite && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onInvite(developer)}
+              className="!px-2.5 !py-1.5 text-xs"
+            >
+              Invite
+            </Button>
+          )}
           <Button
             variant={isConnected ? 'outlineLime' : 'ghost'}
             size="sm"
             onClick={() => onToggleConnect(developer.id, developer.fullName)}
+            className="!px-2.5 !py-1.5 text-xs"
           >
             {isConnected ? 'Saved' : 'Save'}
           </Button>
           {isFemale ? (
             <Link
               to={`/profile/${developer.username}`}
-              className="female-card-btn inline-flex items-center justify-center px-3.5 py-1.5 text-xs font-medium"
+              className="female-card-btn inline-flex items-center justify-center px-3 py-1.5 text-xs font-medium"
             >
               View Profile
             </Link>
           ) : (
             <Link
               to={`/profile/${developer.username}`}
-              className="male-card-btn inline-flex items-center justify-center px-3.5 py-1.5 text-xs font-semibold"
+              className="male-card-btn inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold"
             >
               View Profile
             </Link>

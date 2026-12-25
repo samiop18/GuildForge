@@ -141,6 +141,7 @@ export function GuildForgeProvider({ children }) {
   const [squads, setSquads] = useState([]);
   const [discoverableSquads, setDiscoverableSquads] = useState([]);
   const [joinRequests, setJoinRequests] = useState([]);
+  const [leaderJoinRequests, setLeaderJoinRequests] = useState([]);
   const [incomingInvitations, setIncomingInvitations] = useState([]);
   const [connectedDevIds, setConnectedDevIds] = useState([]);
 
@@ -203,22 +204,28 @@ export function GuildForgeProvider({ children }) {
   }, [workspaceProjects, tasks, conversations, activities]);
 
   const refreshInvitations = useCallback(async () => {
-    try {
-      const res = await squadService.getMyInvitations();
-      setIncomingInvitations(res.data?.invitations || []);
-    } catch {
-      // Ignore silent refresh failures
+    const [invRes, leaderReqRes] = await Promise.allSettled([
+      squadService.getMyInvitations(),
+      squadService.getIncomingLeaderJoinRequests(),
+    ]);
+    if (invRes.status === 'fulfilled') {
+      setIncomingInvitations(invRes.value.data?.invitations || []);
+    }
+    if (leaderReqRes.status === 'fulfilled') {
+      setLeaderJoinRequests(leaderReqRes.value.data?.joinRequests || []);
     }
   }, []);
 
   const refreshEcosystemData = useCallback(async () => {
-    const [mySquadsRes, discoverSquadsRes, reqsRes, invsRes, devsRes] = await Promise.allSettled([
-      squadService.getMySquads(),
-      squadService.discoverSquads({ limit: 12 }),
-      squadService.getMyJoinRequests(),
-      squadService.getMyInvitations(),
-      discoveryService.listDevelopers({ limit: 20, excludeSelf: true }),
-    ]);
+    const [mySquadsRes, discoverSquadsRes, reqsRes, leaderReqsRes, invsRes, devsRes] =
+      await Promise.allSettled([
+        squadService.getMySquads(),
+        squadService.discoverSquads({ limit: 12 }),
+        squadService.getMyJoinRequests(),
+        squadService.getIncomingLeaderJoinRequests(),
+        squadService.getMyInvitations(),
+        discoveryService.listDevelopers({ limit: 20, excludeSelf: true }),
+      ]);
 
     if (mySquadsRes.status === 'fulfilled') {
       setSquads((mySquadsRes.value.data?.squads || []).map(mapApiSquadToUi));
@@ -228,6 +235,9 @@ export function GuildForgeProvider({ children }) {
     }
     if (reqsRes.status === 'fulfilled') {
       setJoinRequests(reqsRes.value.data?.joinRequests || []);
+    }
+    if (leaderReqsRes.status === 'fulfilled') {
+      setLeaderJoinRequests(leaderReqsRes.value.data?.joinRequests || []);
     }
     if (invsRes.status === 'fulfilled') {
       setIncomingInvitations(invsRes.value.data?.invitations || []);
@@ -254,6 +264,7 @@ export function GuildForgeProvider({ children }) {
       setSquads([]);
       setDiscoverableSquads([]);
       setJoinRequests([]);
+      setLeaderJoinRequests([]);
       setIncomingInvitations([]);
       return null;
     } finally {
@@ -295,6 +306,7 @@ export function GuildForgeProvider({ children }) {
     setSquads([]);
     setDiscoverableSquads([]);
     setJoinRequests([]);
+    setLeaderJoinRequests([]);
     setIncomingInvitations([]);
     setConnectedDevIds([]);
   }, []);
@@ -685,15 +697,37 @@ export function GuildForgeProvider({ children }) {
   );
 
   const handleIncomingRequest = useCallback(
-    async (squadId, requestId, action) => {
+    async (squadId, requestId, action, assignedRole) => {
       if (action === 'accept') {
-        const res = await squadService.acceptJoinRequest(squadId, requestId);
+        const res = await squadService.acceptJoinRequest(squadId, requestId, assignedRole);
         const updatedSquad = mapApiSquadToUi(res.data?.squad);
-        setSquads((prev) => prev.map((s) => (s.id === squadId ? updatedSquad : s)));
+        const updatedReq = res.data?.joinRequest;
+        if (updatedSquad) {
+          setSquads((prev) => prev.map((s) => (s.id === squadId ? updatedSquad : s)));
+          setDiscoverableSquads((prev) =>
+            prev.map((s) => (s.id === squadId ? updatedSquad : s))
+          );
+        }
+        setLeaderJoinRequests((prev) =>
+          prev.map((r) =>
+            r.id === requestId
+              ? {
+                  ...r,
+                  status: 'accepted',
+                  role: updatedReq?.role || assignedRole || r.role,
+                }
+              : r
+          )
+        );
         addToast('Member accepted into squad.');
+        return updatedSquad;
       } else {
         await squadService.rejectJoinRequest(squadId, requestId);
+        setLeaderJoinRequests((prev) =>
+          prev.map((r) => (r.id === requestId ? { ...r, status: 'rejected' } : r))
+        );
         addToast('Join request rejected.', 'neutral');
+        return null;
       }
     },
     [addToast]
@@ -989,15 +1023,16 @@ export function GuildForgeProvider({ children }) {
   );
 
   const notifications = useMemo(() => {
-    return (incomingInvitations || [])
-      .filter((inv) => inv && !dismissedNotificationIds.includes(inv.id))
+    const invitationItems = (incomingInvitations || [])
+      .filter((inv) => inv && !dismissedNotificationIds.includes(`inv-${inv.id}`))
       .map((inv) => {
         const inviterName = inv.inviter?.fullName || inv.inviter?.username || 'A squad lead';
         const squadName = inv.squad?.name || 'a squad';
         const roleLabel = inv.role || 'Collaborator';
         const isPending = inv.status === 'pending';
         return {
-          id: inv.id,
+          id: `inv-${inv.id}`,
+          kind: 'invitation',
           invitationId: inv.id,
           squadId: inv.squadId,
           squad: inv.squad,
@@ -1013,11 +1048,47 @@ export function GuildForgeProvider({ children }) {
           timestamp: formatInvitationTime(inv.createdAt),
           createdAt: inv.createdAt,
           group: formatInvitationDateGroup(inv.createdAt),
-          read: !isPending || readNotificationIds.includes(inv.id),
+          read: !isPending || readNotificationIds.includes(`inv-${inv.id}`),
           link: inv.squadId ? `/squads/${inv.squadId}` : '/squads',
         };
       });
-  }, [incomingInvitations, readNotificationIds, dismissedNotificationIds]);
+
+    // Leader-only incoming join requests
+    const leaderRequestItems = (leaderJoinRequests || [])
+      .filter((req) => req && !dismissedNotificationIds.includes(`req-${req.id}`))
+      .map((req) => {
+        const applicantName = req.applicant?.fullName || req.applicant?.username || 'A builder';
+        const squadName = req.squad?.name || 'your squad';
+        const isPending = req.status === 'pending';
+        const needsAssignment = !req.role || req.role === 'Pending Leader Assignment';
+        return {
+          id: `req-${req.id}`,
+          kind: 'join_request',
+          requestId: req.id,
+          request: req,
+          squadId: req.squadId,
+          squad: req.squad,
+          applicant: req.applicant,
+          role: req.role,
+          status: req.status || 'pending',
+          category: 'Join Requests',
+          title: `${applicantName} requested to join ${squadName}`,
+          description: needsAssignment
+            ? 'Needs role assignment from squad leader'
+            : `Requested Role: ${req.role}`,
+          actor: req.applicant?.username ? `@${req.applicant.username}` : applicantName,
+          timestamp: formatInvitationTime(req.createdAt),
+          createdAt: req.createdAt,
+          group: formatInvitationDateGroup(req.createdAt),
+          read: !isPending || readNotificationIds.includes(`req-${req.id}`),
+          link: req.squadId ? `/squads/${req.squadId}` : '/squads',
+        };
+      });
+
+    return [...invitationItems, ...leaderRequestItems].sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+  }, [incomingInvitations, leaderJoinRequests, readNotificationIds, dismissedNotificationIds]);
 
   const unreadNotificationCount = useMemo(
     () => notifications.filter((n) => n.status === 'pending' && !n.read).length,
@@ -1073,6 +1144,7 @@ export function GuildForgeProvider({ children }) {
     unreadMessageCount,
     activities,
     joinRequests,
+    leaderJoinRequests,
     incomingInvitations,
     connectedDevIds,
     sidebarCollapsed,

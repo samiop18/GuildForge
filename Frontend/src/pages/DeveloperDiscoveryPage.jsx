@@ -1,12 +1,17 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
 import { useGuildForge } from '../context/GuildForgeContext';
 import { SKILL_KEYS } from '../data/skillDimensions';
 import { DeveloperCard } from '../components/discovery/DeveloperCard';
+import { InviteDeveloperModal } from '../components/discovery/InviteDeveloperModal';
 import { Button } from '../components/common/Button';
 import { Badge } from '../components/common/Badge';
 import { ForgeLoadingPanel } from '../components/common/Loaders';
+import {
+  DISCOVERY_ROLE_OPTIONS,
+  resolveDiscoveryRoleOption,
+} from '../utils/discoveryRedirect';
 import {
   SearchIcon,
   FilterIcon,
@@ -23,17 +28,70 @@ import { mapApiUserToUi } from '../utils/mappers';
 
 const PAGE_SIZE = 9;
 
-const ROLE_OPTIONS = [
-  'All',
-  'Frontend Engineer',
-  'Backend Architect',
-  'AI/ML Engineer',
-  'UI/UX Designer',
-  'DevOps Engineer',
-  'AI-Native Builder',
-  'Full-Stack Developer',
-  'Mobile Developer',
-];
+const ROLE_OPTIONS = DISCOVERY_ROLE_OPTIONS;
+
+function clampMinSkillParam(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(10, Math.max(0, Math.round(n)));
+}
+
+function readInitialFilters(searchParams) {
+  const q = searchParams.get('q') || '';
+  const rawRole = searchParams.get('role') || '';
+  const resolvedRole = rawRole ? resolveDiscoveryRoleOption(rawRole) : 'All';
+  const rawGender = (searchParams.get('gender') || '').toLowerCase();
+  const gender = rawGender === 'male' || rawGender === 'female' ? rawGender : 'all';
+
+  const universityId = searchParams.get('universityId') || '';
+  const universityName = searchParams.get('universityName') || '';
+  const selectedUniversities =
+    universityId || universityName
+      ? [{ id: universityId, name: universityName || 'Selected University' }]
+      : [];
+
+  const skillMins = {
+    Frontend: clampMinSkillParam(searchParams.get('minFrontend')),
+    Backend: clampMinSkillParam(searchParams.get('minBackend')),
+    'AI/ML': clampMinSkillParam(searchParams.get('minAiMl')),
+    'UI/UX': clampMinSkillParam(searchParams.get('minUiUx')),
+    DevOps: clampMinSkillParam(searchParams.get('minDevOps')),
+    'Vibe Coding': clampMinSkillParam(searchParams.get('minVibeCoding')),
+  };
+
+  const techStacks = (searchParams.get('tech') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const rawSort = searchParams.get('sort') || 'match';
+  const sortBy = ['match', 'recent', 'experience', 'skill', 'alpha'].includes(rawSort)
+    ? rawSort
+    : 'match';
+
+  const inviteSquadId = searchParams.get('inviteSquadId') || '';
+  const inviteSquadName = searchParams.get('inviteSquadName') || '';
+  const inviteRole = searchParams.get('inviteRole') || '';
+  const recruitContext =
+    inviteSquadId || inviteRole
+      ? {
+          squadId: inviteSquadId,
+          squadName: inviteSquadName || 'Your Squad',
+          role: inviteRole,
+        }
+      : null;
+
+  return {
+    q,
+    selectedRole: resolvedRole || 'All',
+    gender,
+    selectedUniversities,
+    skillMins,
+    techStacks,
+    sortBy,
+    recruitContext,
+  };
+}
 
 const GENDER_OPTIONS = [
   { value: 'all', label: 'Not Required' },
@@ -64,30 +122,38 @@ const INITIAL_SKILL_MINS = {
 };
 
 export function DeveloperDiscoveryPage() {
-  const { userProfile, connectedDevIds, toggleConnection } = useGuildForge();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [initialFilters] = useState(() => readInitialFilters(searchParams));
 
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const { userProfile, squads, connectedDevIds, toggleConnection, inviteDeveloperToSquad } =
+    useGuildForge();
+  const [inviteTarget, setInviteTarget] = useState(null);
+  const [recruitContext, setRecruitContext] = useState(initialFilters.recruitContext);
+
+  const [search, setSearch] = useState(initialFilters.q);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialFilters.q);
   const [viewMode, setViewMode] = useState('grid');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   // 1. Role
-  const [selectedRole, setSelectedRole] = useState('All');
+  const [selectedRole, setSelectedRole] = useState(initialFilters.selectedRole);
   // 2. Gender (male, female, or not required)
-  const [gender, setGender] = useState('all');
+  const [gender, setGender] = useState(initialFilters.gender);
   // 3. Universities (multiple, single, or any when empty)
   const [universityList, setUniversityList] = useState([]);
-  const [selectedUniversities, setSelectedUniversities] = useState([]);
+  const [selectedUniversities, setSelectedUniversities] = useState(
+    initialFilters.selectedUniversities
+  );
   const [uniDropdownOpen, setUniDropdownOpen] = useState(false);
   const [uniSearch, setUniSearch] = useState('');
   const uniDropdownRef = useRef(null);
   // 4. Manual 6-axis skill bars
-  const [skillMins, setSkillMins] = useState(INITIAL_SKILL_MINS);
+  const [skillMins, setSkillMins] = useState(initialFilters.skillMins);
   // 5. Required tech stacks
-  const [techStacks, setTechStacks] = useState([]);
+  const [techStacks, setTechStacks] = useState(initialFilters.techStacks);
   const [techInput, setTechInput] = useState('');
   // 6. Sort by
-  const [sortBy, setSortBy] = useState('match');
+  const [sortBy, setSortBy] = useState(initialFilters.sortBy);
 
   const [page, setPage] = useState(1);
   const [developers, setDevelopers] = useState([]);
@@ -254,7 +320,11 @@ export function DeveloperDiscoveryPage() {
     setTechStacks([]);
     setTechInput('');
     setSortBy('match');
+    setRecruitContext(null);
     setPage(1);
+    if (searchParams.toString()) {
+      setSearchParams({}, { replace: true });
+    }
   }
 
   const adjustedSkillCount = Object.values(skillMins).filter((v) => v > 0).length;
@@ -313,6 +383,40 @@ export function DeveloperDiscoveryPage() {
 
         {/* Centered Search Bar + Filter Toggle + Desktop View Mode */}
         <section className="max-w-4xl mx-auto w-full space-y-3">
+          {recruitContext && (
+            <div className="rounded-2xl bg-[#101812] border border-[#C6F45B]/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="lime" dot>
+                    Role Recruiting
+                  </Badge>
+                  <span className="text-[#F5F7F2] font-medium">
+                    {recruitContext.role || 'Open Role'}
+                  </span>
+                  <span className="text-[#A1AAA1]">for {recruitContext.squadName}</span>
+                </div>
+                <p className="text-[11px] text-[#68736A]">
+                  Pre-filtered for this role. Click Invite on any builder to pre-select this squad
+                  &amp; position.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {recruitContext.squadId && (
+                  <Button variant="secondary" size="sm" to={`/squads/${recruitContext.squadId}`}>
+                    Back to Squad
+                  </Button>
+                )}
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="text-xs text-[#A1AAA1] hover:text-[#F5F7F2] px-2 py-1 cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center gap-2.5">
             <div className="relative flex-1">
               <SearchIcon className="w-4 h-4 text-[#C6F45B] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -814,6 +918,7 @@ export function DeveloperDiscoveryPage() {
                     viewMode={viewMode}
                     isConnected={connectedDevIds.includes(dev.id)}
                     onToggleConnect={toggleConnection}
+                    onInvite={(targetDev) => setInviteTarget(targetDev)}
                   />
                 ))}
               </div>
@@ -848,6 +953,16 @@ export function DeveloperDiscoveryPage() {
           )}
         </section>
       </div>
+
+      <InviteDeveloperModal
+        developer={inviteTarget}
+        squads={squads}
+        defaultSquadId={recruitContext?.squadId || ''}
+        defaultRole={recruitContext?.role || ''}
+        open={Boolean(inviteTarget)}
+        onClose={() => setInviteTarget(null)}
+        onInvite={inviteDeveloperToSquad}
+      />
     </AppLayout>
   );
 }

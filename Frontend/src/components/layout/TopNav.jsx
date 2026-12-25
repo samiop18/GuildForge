@@ -101,7 +101,7 @@ export function TopNav({ pageTitle, searchQuery, onSearchChange, onOpenMobile })
             <div className="absolute right-0 mt-2.5 w-80 rounded-2xl bg-[#0B100D] border border-white/10 shadow-2xl p-3 z-50">
               <div className="flex items-center justify-between px-2 pb-2 mb-2 border-b border-white/10">
                 <span className="text-xs font-medium text-[#F5F7F2]">
-                  Squad Invitations ({unreadNotificationCount} pending)
+                  Requests &amp; Invites ({unreadNotificationCount} pending)
                 </span>
                 <Link
                   to="/notifications"
@@ -114,7 +114,7 @@ export function TopNav({ pageTitle, searchQuery, onSearchChange, onOpenMobile })
               <div className="space-y-2 max-h-64 overflow-y-auto">
                 {notifications.length === 0 ? (
                   <div className="rounded-xl bg-[#101812] border border-white/5 p-3 text-xs text-[#A1AAA1] text-center">
-                    No squad invitations right now.
+                    No invitations or join requests right now.
                   </div>
                 ) : (
                   notifications.slice(0, 5).map((item) => (

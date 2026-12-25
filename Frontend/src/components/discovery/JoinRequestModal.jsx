@@ -6,11 +6,12 @@ import { OrbitSpinner } from '../common/Loaders';
 function JoinRequestForm({ squad, onClose, onSubmit }) {
   const roles = squad.openRoles || squad.requiredRoles || [];
   const openRoles = roles.filter((r) => {
-    const slots = r.slots ?? 1;
-    const filled = r.filledSlots ?? (r.status === 'Filled' ? slots : 0);
-    return filled < slots;
+    const slots = Number(r.slots ?? 1);
+    const filled = Number(r.filledSlots ?? (r.status === 'Filled' ? slots : 0));
+    return !r.isLeaderSlot && filled < slots;
   });
-  const defaultRole = openRoles[0]?.role || 'Collaborator';
+  const hasOpenRoles = openRoles.length > 0;
+  const defaultRole = hasOpenRoles ? openRoles[0].role : 'Pending Leader Assignment';
 
   const [role, setRole] = useState(defaultRole);
   const [intro, setIntro] = useState('');
@@ -21,6 +22,14 @@ function JoinRequestForm({ squad, onClose, onSubmit }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const resolvedRole = hasOpenRoles
+      ? openRoles.find((r) => r.role === role)?.role || openRoles[0]?.role || ''
+      : 'Pending Leader Assignment';
+
+    if (hasOpenRoles && !resolvedRole) {
+      setError('Please select an open role in this squad.');
+      return;
+    }
     if (!intro.trim() || !motivation.trim()) {
       setError('Please provide a short introduction and why you want to join.');
       return;
@@ -32,7 +41,7 @@ function JoinRequestForm({ squad, onClose, onSubmit }) {
       const ok = await onSubmit({
         squadId: squad.id,
         squadName: squad.name,
-        role,
+        role: resolvedRole,
         intro: intro.trim(),
         motivation: motivation.trim(),
         experience: experience.trim(),
@@ -49,28 +58,32 @@ function JoinRequestForm({ squad, onClose, onSubmit }) {
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
         <label htmlFor="join-role" className="block text-xs text-[#A1AAA1] mb-1.5">
-          Preferred Role
+          {hasOpenRoles
+            ? 'Choose Role (Opened by Squad Leader)'
+            : 'Role Assignment'}
         </label>
-        <select
-          id="join-role"
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-          className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-        >
-          {openRoles.length > 0 ? (
-            openRoles.map((r, i) => {
+        {hasOpenRoles ? (
+          <select
+            id="join-role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+          >
+            {openRoles.map((r, i) => {
               const slots = r.slots ?? 1;
               const filled = r.filledSlots ?? 0;
               return (
                 <option key={`${r.role}-${i}`} value={r.role}>
-                  {r.role} ({filled}/{slots} filled)
+                  {r.role} ({filled}/{slots} filled · Open)
                 </option>
               );
-            })
-          ) : (
-            <option value="Collaborator">Collaborator</option>
-          )}
-        </select>
+            })}
+          </select>
+        ) : (
+          <div className="rounded-xl bg-[#0B100D] border border-[#C6F45B]/30 px-3.5 py-2.5 text-xs text-[#A1AAA1]">
+            No specific roles are opened yet — if accepted, the <strong className="text-[#C6F45B]">squad leader will assign your role</strong>.
+          </div>
+        )}
       </div>
 
       <div>

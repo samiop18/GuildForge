@@ -2,6 +2,7 @@ import express from 'express';
 import {
   acceptJoinRequest,
   cancelJoinRequest,
+  getIncomingLeaderJoinRequests,
   getMyInvitations,
   getMyJoinRequests,
   getSquadInvitations,
@@ -47,6 +48,7 @@ const router = express.Router();
 router.get('/discover', optionalAuth, discoverSquads);
 router.get('/my-squads', protect, getMySquads);
 router.get('/my-join-requests', protect, getMyJoinRequests);
+router.get('/incoming-join-requests', protect, getIncomingLeaderJoinRequests);
 router.get('/my-invitations', protect, getMyInvitations);
 
 router.post('/', protect, requirePermissions(PERMISSIONS.SQUAD_CREATE), validate(validateCreateSquad), createSquad);

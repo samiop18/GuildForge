@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
+import { buildRoleDiscoveryUrl } from '../utils/discoveryRedirect';
 import { useGuildForge } from '../context/GuildForgeContext';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -8,6 +10,7 @@ import { PencilIcon } from '../components/common/Icons';
 import { EditSquadModal } from '../components/squads/EditSquadModal';
 import { RolePositionsModal } from '../components/squads/RolePositionsModal';
 import { LeaveSquadModal } from '../components/squads/LeaveSquadModal';
+import { IncomingJoinRequestCard } from '../components/squads/IncomingJoinRequestCard';
 
 const TABS = [
   { id: 'all', label: 'My Squads' },
@@ -22,8 +25,10 @@ export function MySquadsPage() {
     userProfile,
     squads,
     joinRequests,
+    leaderJoinRequests,
     incomingInvitations,
     respondToInvitation,
+    handleIncomingRequest,
     cancelJoinRequest,
     updateSquad,
     leaveSquad,
@@ -39,6 +44,7 @@ export function MySquadsPage() {
   const allMySquads = squads.filter((s) => s.isJoined || s.isCreatedByMe);
 
   const pendingJoinRequests = joinRequests.filter((r) => r.status === 'pending');
+  const pendingLeaderRequests = (leaderJoinRequests || []).filter((r) => r.status === 'pending');
   const pendingInvitations = incomingInvitations.filter((i) => i.status === 'pending');
 
   const displayedSquads =
@@ -52,7 +58,7 @@ export function MySquadsPage() {
     all: allMySquads.length,
     created: createdSquads.length,
     joined: joinedSquads.length,
-    requests: pendingJoinRequests.length,
+    requests: pendingLeaderRequests.length + pendingJoinRequests.length,
     invitations: pendingInvitations.length,
   };
 
@@ -137,57 +143,105 @@ export function MySquadsPage() {
 
         {/* Content */}
         {activeTab === 'requests' ? (
-          <div className="space-y-3">
-            {pendingJoinRequests.length === 0 ? (
-              <div className="forge-card rounded-2xl p-8 text-center text-sm text-[#A1AAA1]">
-                No pending join requests.
-              </div>
-            ) : (
-              pendingJoinRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="forge-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                >
-                  <div className="flex items-center gap-3.5">
-                    <UserAvatar
-                      src={req.squad?.logo}
-                      initials={
-                        req.squad?.initials || req.squad?.name?.slice(0, 2).toUpperCase() || 'SQ'
-                      }
-                      alt={`${req.squad?.name || 'Squad'} team avatar`}
-                      className="w-11 h-11 rounded-xl bg-[#151E17] border border-[#C6F45B]/35"
-                      textClassName="text-xs font-mono font-medium text-[#C6F45B]"
-                    />
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <h3 className="text-base font-medium text-[#F5F7F2]">
-                          {req.squad?.name || 'Squad'}
-                        </h3>
-                        <Badge tone="lime" dot>
-                          {req.status}
-                        </Badge>
+          <div className="space-y-6">
+            {createdSquads.length > 0 && (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-medium uppercase tracking-wider text-[#C6F45B]">
+                    Incoming Join Requests · Your Led Squads ({pendingLeaderRequests.length})
+                  </h2>
+                </div>
+                {pendingLeaderRequests.length === 0 ? (
+                  <div className="forge-card rounded-2xl p-6 text-center text-sm text-[#A1AAA1]">
+                    No pending incoming join requests for the squads you lead.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingLeaderRequests.map((req) => {
+                      const matchedSquad = createdSquads.find((s) => s.id === req.squadId);
+                      const openRoles = req.squad?.openRoles || matchedSquad?.openRoles || [];
+                      return (
+                        <IncomingJoinRequestCard
+                          key={req.id}
+                          request={req}
+                          openRoles={openRoles}
+                          showSquadInfo
+                          onAccept={(sqId, reqId, assignedRole) =>
+                            handleIncomingRequest(sqId, reqId, 'accept', assignedRole)
+                          }
+                          onReject={(sqId, reqId) => handleIncomingRequest(sqId, reqId, 'reject')}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            <section className="space-y-3">
+              {createdSquads.length > 0 && (
+                <h2 className="text-sm font-medium uppercase tracking-wider text-[#A1AAA1]">
+                  My Sent Join Requests ({pendingJoinRequests.length})
+                </h2>
+              )}
+              {pendingJoinRequests.length === 0 ? (
+                <div className="forge-card rounded-2xl p-8 text-center text-sm text-[#A1AAA1]">
+                  No pending outgoing join requests.
+                </div>
+              ) : (
+                pendingJoinRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="forge-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <UserAvatar
+                        src={req.squad?.logo}
+                        initials={
+                          req.squad?.initials || req.squad?.name?.slice(0, 2).toUpperCase() || 'SQ'
+                        }
+                        alt={`${req.squad?.name || 'Squad'} team avatar`}
+                        className="w-11 h-11 rounded-xl bg-[#151E17] border border-[#C6F45B]/35"
+                        textClassName="text-xs font-mono font-medium text-[#C6F45B]"
+                      />
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h3 className="text-base font-medium text-[#F5F7F2]">
+                            {req.squad?.name || 'Squad'}
+                          </h3>
+                          <Badge tone="lime" dot>
+                            {req.status}
+                          </Badge>
+                          {req.role && (
+                            <span className="text-[11px] font-mono text-[#A1AAA1]">
+                              {req.role === 'Pending Leader Assignment'
+                                ? 'Role assigned by leader on approval'
+                                : `Role: ${req.role}`}
+                            </span>
+                          )}
+                        </div>
+                        {req.squad?.projectTitle && (
+                          <p className="text-xs text-[#C6F45B] mt-0.5">{req.squad.projectTitle}</p>
+                        )}
                       </div>
-                      {req.squad?.projectTitle && (
-                        <p className="text-xs text-[#C6F45B] mt-0.5">{req.squad.projectTitle}</p>
-                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button variant="secondary" size="sm" to={`/squads/${req.squadId}`}>
+                        View Squad
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => cancelJoinRequest(req.squadId, req.id)}
+                        className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
+                      >
+                        Cancel Request
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button variant="secondary" size="sm" to={`/squads/${req.squadId}`}>
-                      View Squad
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => cancelJoinRequest(req.squadId, req.id)}
-                      className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
-                    >
-                      Cancel Request
-                    </Button>
-                  </div>
-                </div>
-              ))
-            )}
+                ))
+              )}
+            </section>
           </div>
         ) : activeTab === 'invitations' ? (
           <div className="space-y-3">
@@ -253,6 +307,9 @@ export function MySquadsPage() {
               const isManager = squad.isCreatedByMe || squad.myPermissionRole === 'Admin';
               const activeCount = squad.members?.length || squad.memberIds?.length || 1;
               const isFull = activeCount >= squad.maximumMembers;
+              const squadPendingCount = squad.isCreatedByMe
+                ? pendingLeaderRequests.filter((r) => r.squadId === squad.id).length
+                : 0;
               const targetNetworkLabel =
                 squad.targetNetwork === 'within_university'
                   ? squad.universityName || userProfile.university || 'Within University'
@@ -370,16 +427,9 @@ export function MySquadsPage() {
                         {(squad.requiredRoles || squad.openRoles || []).map((item, idx) => {
                           const slots = item.slots ?? 1;
                           const filled = item.filledSlots ?? (item.status === 'Filled' ? slots : 0);
-                          const isOpen = filled < slots;
-                          return (
-                            <span
-                              key={`${item.role}-${idx}`}
-                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] border ${
-                                isOpen
-                                  ? 'bg-[#C6F45B]/10 border-[#C6F45B]/35 text-[#F5F7F2]'
-                                  : 'bg-[#101812] border-white/10 text-[#A1AAA1]'
-                              }`}
-                            >
+                          const isOpen = filled < slots && !item.isLeaderSlot;
+                          const badgeContent = (
+                            <>
                               <span>{item.role}</span>
                               {item.isLeaderSlot && (
                                 <span className="text-[10px] font-mono text-[#C6F45B]">· Lead</span>
@@ -391,6 +441,35 @@ export function MySquadsPage() {
                               >
                                 {filled}/{slots}
                               </span>
+                              {isManager && isOpen && (
+                                <span className="text-[10px] text-[#C6F45B]">→</span>
+                              )}
+                            </>
+                          );
+
+                          if (isManager && isOpen) {
+                            return (
+                              <Link
+                                key={`${item.role}-${idx}`}
+                                to={buildRoleDiscoveryUrl({ squad, roleSlot: item })}
+                                title={`Find and invite ${item.role} in Discovery`}
+                                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] border bg-[#C6F45B]/10 border-[#C6F45B]/35 text-[#F5F7F2] hover:border-[#C6F45B] hover:bg-[#C6F45B]/20 transition-colors"
+                              >
+                                {badgeContent}
+                              </Link>
+                            );
+                          }
+
+                          return (
+                            <span
+                              key={`${item.role}-${idx}`}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] border ${
+                                isOpen
+                                  ? 'bg-[#C6F45B]/10 border-[#C6F45B]/35 text-[#F5F7F2]'
+                                  : 'bg-[#101812] border-white/10 text-[#A1AAA1]'
+                              }`}
+                            >
+                              {badgeContent}
                             </span>
                           );
                         })}
@@ -425,6 +504,17 @@ export function MySquadsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {squadPendingCount > 0 && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setActiveTab('requests')}
+                          className="!border-[#C6F45B]/50 !text-[#C6F45B]"
+                        >
+                          {squadPendingCount} Join Request{squadPendingCount === 1 ? '' : 's'}
+                        </Button>
+                      )}
                       {isManager && (
                         <Button
                           type="button"

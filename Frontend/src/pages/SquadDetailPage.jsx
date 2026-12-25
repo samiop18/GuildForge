@@ -8,6 +8,7 @@ import { JoinRequestModal } from '../components/discovery/JoinRequestModal';
 import { EditSquadModal } from '../components/squads/EditSquadModal';
 import { RolePositionsModal } from '../components/squads/RolePositionsModal';
 import { LeaveSquadModal } from '../components/squads/LeaveSquadModal';
+import { IncomingJoinRequestCard } from '../components/squads/IncomingJoinRequestCard';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { Modal } from '../components/common/Modal';
@@ -16,6 +17,7 @@ import { ForgeLoadingPanel, OrbitSpinner } from '../components/common/Loaders';
 import { PencilIcon } from '../components/common/Icons';
 import { squadService } from '../services/squad.service';
 import { mapApiSquadToUi } from '../utils/mappers';
+import { buildRoleDiscoveryUrl } from '../utils/discoveryRedirect';
 import '../components/dashboard/DeveloperMatches.css';
 
 export function SquadDetailPage() {
@@ -51,7 +53,7 @@ export function SquadDetailPage() {
   const [confirmRemove, setConfirmRemove] = useState(null);
 
   const [inviteDevId, setInviteDevId] = useState('');
-  const [inviteRole, setInviteRole] = useState('Collaborator');
+  const [inviteRole, setInviteRole] = useState('');
   const [sendingInvite, setSendingInvite] = useState(false);
   const [deletingSquad, setDeletingSquad] = useState(false);
   const [editingSlotKey, setEditingSlotKey] = useState(null);
@@ -68,16 +70,23 @@ export function SquadDetailPage() {
       const mapped = mapApiSquadToUi(res.data?.squad);
       setSquad(mapped);
 
-      if (mapped && (mapped.isCreatedByMe || mapped.myPermissionRole === 'Admin')) {
+      if (mapped) {
+        const isSquadLeader = Boolean(mapped.isCreatedByMe);
+        const isSquadManager = isSquadLeader || mapped.myPermissionRole === 'Admin';
+
         const [reqRes, invRes] = await Promise.allSettled([
-          squadService.getSquadJoinRequests(id),
-          squadService.getSquadInvitations(id),
+          isSquadLeader ? squadService.getSquadJoinRequests(id) : Promise.resolve(null),
+          isSquadManager ? squadService.getSquadInvitations(id) : Promise.resolve(null),
         ]);
-        if (reqRes.status === 'fulfilled') {
+        if (isSquadLeader && reqRes.status === 'fulfilled' && reqRes.value) {
           setIncomingRequests(reqRes.value.data?.joinRequests || []);
+        } else if (!isSquadLeader) {
+          setIncomingRequests([]);
         }
-        if (invRes.status === 'fulfilled') {
+        if (isSquadManager && invRes.status === 'fulfilled' && invRes.value) {
           setPendingInvitations(invRes.value.data?.invitations || []);
+        } else if (!isSquadManager) {
+          setPendingInvitations([]);
         }
       }
     } catch (err) {
@@ -291,11 +300,21 @@ export function SquadDetailPage() {
     e.preventDefault();
     const targetId = inviteDevId || nonMembers[0]?.id;
     const dev = developers.find((d) => d.id === targetId);
-    if (!dev) return;
+    const openRolesList = (squad?.openRoles || squad?.requiredRoles || []).filter((r) => {
+      const slots = Number(r.slots ?? 1);
+      const filled = Number(r.filledSlots ?? (r.status === 'Filled' ? slots : 0));
+      return !r.isLeaderSlot && filled < slots;
+    });
+    const resolvedInviteRole =
+      openRolesList.find((r) => r.role === inviteRole)?.role || openRolesList[0]?.role || '';
+    if (!dev || !resolvedInviteRole) {
+      addToast('Select one of your open role positions before inviting.', 'neutral');
+      return;
+    }
 
     setSendingInvite(true);
     try {
-      const createdInv = await inviteDeveloperToSquad(squad.id, dev, inviteRole);
+      const createdInv = await inviteDeveloperToSquad(squad.id, dev, resolvedInviteRole);
       if (createdInv) {
         setPendingInvitations((prev) => [createdInv, ...prev]);
       }
@@ -307,9 +326,9 @@ export function SquadDetailPage() {
     }
   }
 
-  async function handleRequestDecision(requestId, action) {
+  async function handleRequestDecision(requestId, action, assignedRole) {
     try {
-      await handleIncomingRequest(squad.id, requestId, action);
+      await handleIncomingRequest(squad.id, requestId, action, assignedRole);
       await loadSquadDetails();
     } catch (err) {
       addToast(err.message || 'Unable to process join request.', 'neutral');
@@ -432,18 +451,25 @@ export function SquadDetailPage() {
                   <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
                     Edit Squad
                   </Button>
-                  {nonMembers.length > 0 && (
+                  {isOwner || isManager ? (
                     <Button
                       variant="primary"
                       size="sm"
                       onClick={() => {
-                        setInviteDevId(nonMembers[0].id);
+                        if (namedOpenSlots.length > 0) {
+                          navigate(buildRoleDiscoveryUrl({ squad, roleSlot: namedOpenSlots[0] }));
+                          return;
+                        }
+                        if (nonMembers.length > 0) {
+                          setInviteDevId(nonMembers[0].id);
+                        }
+                        setInviteRole('');
                         setInviteOpen(true);
                       }}
                     >
                       + Invite Developer
                     </Button>
-                  )}
+                  ) : null}
                   {isOwner && (
                     <Button
                       variant="ghost"
@@ -685,14 +711,12 @@ export function SquadDetailPage() {
 
                       <div className="flex items-center justify-between pt-1">
                         <Badge tone="lime">Open Slot</Badge>
-                        {isManager && nonMembers.length > 0 && (
+                        {isManager && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setInviteDevId(nonMembers[0].id);
-                              setInviteRole(slot.role);
-                              setInviteOpen(true);
-                            }}
+                            onClick={() =>
+                              navigate(buildRoleDiscoveryUrl({ squad, roleSlot: slot }))
+                            }
                             className="text-xs text-[#C6F45B] hover:underline cursor-pointer"
                           >
                             Invite for Role →
@@ -1006,93 +1030,66 @@ export function SquadDetailPage() {
           </div>
         </section>
 
-        {/* Manager-Only Incoming Requests & Invitations */}
-        {isManager && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="forge-card rounded-2xl p-6 space-y-4">
-              <h3 className="text-base font-medium text-[#F5F7F2]">
-                Incoming Join Requests ({incomingRequests.filter((r) => r.status === 'pending').length})
-              </h3>
-              {incomingRequests.filter((r) => r.status === 'pending').length === 0 ? (
-                <p className="text-xs text-[#68736A]">No pending join requests right now.</p>
-              ) : (
-                <div className="space-y-3">
-                  {incomingRequests
-                    .filter((r) => r.status === 'pending')
-                    .map((req) => (
-                      <div
-                        key={req.id}
-                        className="rounded-xl bg-[#0B100D] border border-white/10 p-4 space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="text-sm font-medium text-[#F5F7F2]">
-                              {req.applicant?.fullName || 'Applicant'}
-                            </div>
-                            <div className="text-xs text-[#C6F45B]">Role: {req.role}</div>
-                          </div>
-                          {req.applicant?.username && (
-                            <Link
-                              to={`/profile/${req.applicant.username}`}
-                              className="text-xs text-[#A1AAA1] hover:text-[#C6F45B]"
-                            >
-                              @{req.applicant.username}
-                            </Link>
-                          )}
-                        </div>
-                        <p className="text-xs text-[#A1AAA1]">{req.intro}</p>
-                        {req.motivation && (
-                          <p className="text-[11px] text-[#68736A]">{req.motivation}</p>
-                        )}
-                        <div className="flex gap-2 pt-1">
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => handleRequestDecision(req.id, 'accept')}
-                          >
-                            Accept Request
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleRequestDecision(req.id, 'reject')}
-                          >
-                            Reject
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              )}
-            </section>
+        {/* Leader-Only Incoming Requests & Manager Pending Invitations */}
+        {(isOwner || isManager) && (
+          <div className={`grid grid-cols-1 ${isOwner ? 'lg:grid-cols-2' : ''} gap-6`}>
+            {isOwner && (
+              <section className="forge-card rounded-2xl p-6 space-y-4">
+                <h3 className="text-base font-medium text-[#F5F7F2]">
+                  Incoming Join Requests ({incomingRequests.filter((r) => r.status === 'pending').length})
+                </h3>
+                {incomingRequests.filter((r) => r.status === 'pending').length === 0 ? (
+                  <p className="text-xs text-[#68736A]">No pending join requests right now.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {incomingRequests
+                      .filter((r) => r.status === 'pending')
+                      .map((req) => (
+                        <IncomingJoinRequestCard
+                          key={req.id}
+                          request={req}
+                          openRoles={roles}
+                          showSquadInfo={false}
+                          onAccept={(_sqId, reqId, assignedRole) =>
+                            handleRequestDecision(reqId, 'accept', assignedRole)
+                          }
+                          onReject={(_sqId, reqId) => handleRequestDecision(reqId, 'reject')}
+                        />
+                      ))}
+                  </div>
+                )}
+              </section>
+            )}
 
-            <section className="forge-card rounded-2xl p-6 space-y-4">
-              <h3 className="text-base font-medium text-[#F5F7F2]">
-                Pending Invitations ({pendingInvitations.filter((i) => i.status === 'pending').length})
-              </h3>
-              {pendingInvitations.filter((i) => i.status === 'pending').length === 0 ? (
-                <p className="text-xs text-[#68736A]">No outgoing invitations sent yet.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {pendingInvitations
-                    .filter((i) => i.status === 'pending')
-                    .map((inv) => (
-                      <div
-                        key={inv.id}
-                        className="rounded-xl bg-[#0B100D] border border-white/10 p-3.5 flex items-center justify-between text-xs"
-                      >
-                        <div>
-                          <div className="text-[#F5F7F2] font-medium">
-                            {inv.invitee?.fullName || 'Developer'}
+            {isManager && (
+              <section className="forge-card rounded-2xl p-6 space-y-4">
+                <h3 className="text-base font-medium text-[#F5F7F2]">
+                  Pending Invitations ({pendingInvitations.filter((i) => i.status === 'pending').length})
+                </h3>
+                {pendingInvitations.filter((i) => i.status === 'pending').length === 0 ? (
+                  <p className="text-xs text-[#68736A]">No outgoing invitations sent yet.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {pendingInvitations
+                      .filter((i) => i.status === 'pending')
+                      .map((inv) => (
+                        <div
+                          key={inv.id}
+                          className="rounded-xl bg-[#0B100D] border border-white/10 p-3.5 flex items-center justify-between text-xs"
+                        >
+                          <div>
+                            <div className="text-[#F5F7F2] font-medium">
+                              {inv.invitee?.fullName || 'Developer'}
+                            </div>
+                            <div className="text-[#68736A] mt-0.5">Role: {inv.role}</div>
                           </div>
-                          <div className="text-[#68736A] mt-0.5">Role: {inv.role}</div>
+                          <Badge tone="lime">{inv.status}</Badge>
                         </div>
-                        <Badge tone="lime">{inv.status}</Badge>
-                      </div>
-                    ))}
-                </div>
-              )}
-            </section>
+                      ))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
       </div>
@@ -1137,50 +1134,102 @@ export function SquadDetailPage() {
       {/* Invite Developer Modal */}
       <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite Developer">
         <form onSubmit={handleSendInvite} className="space-y-4">
-          <div>
-            <label htmlFor="inv-dev" className="block text-xs text-[#A1AAA1] mb-1.5">
-              Select Developer
-            </label>
-            <select
-              id="inv-dev"
-              value={inviteDevId}
-              onChange={(e) => setInviteDevId(e.target.value)}
-              className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-            >
-              {nonMembers.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.fullName} (@{d.username})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="inv-role" className="block text-xs text-[#A1AAA1] mb-1.5">
-              Role
-            </label>
-            <input
-              id="inv-role"
-              type="text"
-              value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value)}
-              className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" size="sm" onClick={() => setInviteOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={sendingInvite}>
-              {sendingInvite ? (
-                <span className="inline-flex items-center gap-2">
-                  <OrbitSpinner size="xs" tone="dark" />
-                  <span>Sending...</span>
-                </span>
-              ) : (
-                'Send Invitation'
-              )}
-            </Button>
-          </div>
+          {(() => {
+            const openRoleOptions = roles.filter((r) => {
+              const s = Number(r.slots ?? 1);
+              const f = Number(r.filledSlots ?? (r.status === 'Filled' ? s : 0));
+              return !r.isLeaderSlot && f < s;
+            });
+            const selectedOpenRole =
+              openRoleOptions.find((r) => r.role === inviteRole)?.role ||
+              openRoleOptions[0]?.role ||
+              '';
+
+            return (
+              <>
+                <div>
+                  <label htmlFor="inv-dev" className="block text-xs text-[#A1AAA1] mb-1.5">
+                    Select Developer
+                  </label>
+                  <select
+                    id="inv-dev"
+                    value={inviteDevId}
+                    onChange={(e) => setInviteDevId(e.target.value)}
+                    className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+                  >
+                    {nonMembers.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.fullName} (@{d.username})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="inv-role" className="block text-xs text-[#A1AAA1] mb-1.5">
+                    Open Role Position (Opened by Squad Leader)
+                  </label>
+                  {openRoleOptions.length === 0 ? (
+                    <div className="rounded-xl bg-[#0B100D] border border-amber-400/30 px-3.5 py-3 space-y-2 text-xs text-amber-200">
+                      <p>
+                        No open role positions are available in this squad. Open a role slot first
+                        to invite builders.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outlineLime"
+                        size="sm"
+                        onClick={() => {
+                          setInviteOpen(false);
+                          setRolesOpen(true);
+                        }}
+                      >
+                        Open Role Positions →
+                      </Button>
+                    </div>
+                  ) : (
+                    <select
+                      id="inv-role"
+                      value={selectedOpenRole}
+                      onChange={(e) => setInviteRole(e.target.value)}
+                      className="w-full rounded-xl bg-[#0B100D] border border-white/10 px-3 py-2 text-sm text-[#F5F7F2] focus:border-[#C6F45B] focus:outline-none"
+                    >
+                      {openRoleOptions.map((item) => {
+                        const s = Number(item.slots ?? 1);
+                        const f = Number(item.filledSlots ?? 0);
+                        return (
+                          <option key={item.role} value={item.role}>
+                            {item.role} ({f}/{s} filled · Open)
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button variant="ghost" size="sm" onClick={() => setInviteOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={sendingInvite || openRoleOptions.length === 0}
+                  >
+                    {sendingInvite ? (
+                      <span className="inline-flex items-center gap-2">
+                        <OrbitSpinner size="xs" tone="dark" />
+                        <span>Sending...</span>
+                      </span>
+                    ) : (
+                      'Send Invitation'
+                    )}
+                  </Button>
+                </div>
+              </>
+            );
+          })()}
         </form>
       </Modal>
 

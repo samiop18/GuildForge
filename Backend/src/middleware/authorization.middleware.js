@@ -137,13 +137,16 @@ export function requireSquadPermission(action = 'view') {
           }
         }
       }
-    } else if (action === 'delete' || action === 'transfer_ownership') {
+    } else if (
+      action === 'delete' ||
+      action === 'transfer_ownership' ||
+      action === 'manage_requests'
+    ) {
       if (!isOwner && !isPlatformAdmin) {
-        throw new ApiError(403, 'Only the squad owner can perform this action.');
+        throw new ApiError(403, 'Only the squad leader can perform this action.');
       }
     } else if (
       action === 'edit' ||
-      action === 'manage_requests' ||
       action === 'invite' ||
       action === 'manage_members'
     ) {

@@ -5,13 +5,16 @@ import { useGuildForge } from '../context/GuildForgeContext';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { UserAvatar } from '../components/common/UserAvatar';
+import { IncomingJoinRequestCard } from '../components/squads/IncomingJoinRequestCard';
 import { BellIcon } from '../components/common/Icons';
 
 const FILTER_TABS = [
   { key: 'all', label: 'All' },
+  { key: 'invitations', label: 'Invitations' },
+  { key: 'join_requests', label: 'Join Requests (Leader)' },
   { key: 'pending', label: 'Pending' },
   { key: 'accepted', label: 'Accepted' },
-  { key: 'rejected', label: 'Declined' },
+  { key: 'rejected', label: 'Declined / Rejected' },
 ];
 const GROUPS = ['Today', 'Yesterday', 'Earlier'];
 
@@ -22,6 +25,7 @@ export function NotificationsPage() {
     unreadNotificationCount,
     markNotificationRead,
     respondToInvitation,
+    handleIncomingRequest,
     refreshInvitations,
     addToast,
   } = useGuildForge();
@@ -34,8 +38,12 @@ export function NotificationsPage() {
   }, [refreshInvitations]);
 
   const filtered = useMemo(() => {
-    if (filter === 'all') return notifications;
-    return notifications.filter((n) => n.status === filter);
+    return notifications.filter((n) => {
+      if (filter === 'all') return true;
+      if (filter === 'invitations') return n.kind === 'invitation';
+      if (filter === 'join_requests') return n.kind === 'join_request';
+      return n.status === filter;
+    });
   }, [notifications, filter]);
 
   async function handleRespond(invId, accept) {
@@ -65,12 +73,12 @@ export function NotificationsPage() {
                 className="text-2xl sm:text-3xl font-light text-[#F5F7F2]"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Squad <span className="text-[#C6F45B]">Invitations</span>
+                Notifications <span className="text-[#C6F45B]">Center</span>
               </h2>
               <Badge tone="lime">{unreadNotificationCount} Pending</Badge>
             </div>
             <p className="text-sm text-[#A1AAA1] mt-1">
-              Incoming squad invitations sent to you by squad leaders.
+              Incoming squad invitations and leader-only join requests for squads you lead.
             </p>
           </div>
 
@@ -79,7 +87,7 @@ export function NotificationsPage() {
           </Button>
         </section>
 
-        {/* Status Filter Pills */}
+        {/* Filter Pills */}
         <div className="flex flex-wrap items-center gap-2">
           {FILTER_TABS.map((tab) => (
             <button
@@ -97,7 +105,7 @@ export function NotificationsPage() {
           ))}
         </div>
 
-        {/* Grouped Invitations */}
+        {/* Grouped Notifications */}
         {filtered.length === 0 ? (
           <div className="forge-card rounded-2xl p-10 text-center space-y-3">
             <div className="w-11 h-11 rounded-2xl bg-[#151E17] border border-white/10 flex items-center justify-center mx-auto text-[#68736A]">
@@ -105,11 +113,11 @@ export function NotificationsPage() {
             </div>
             <h3 className="text-base font-light text-[#F5F7F2]">
               {notifications.length === 0
-                ? 'No squad invitations yet'
-                : 'No invitations match this filter'}
+                ? 'No invitations or join requests yet'
+                : 'No notifications match this filter'}
             </h3>
             <p className="text-xs text-[#A1AAA1]">
-              When a squad owner invites you to join their team, it will appear here.
+              Squad invitations sent to you and join requests for squads you lead will appear here.
             </p>
           </div>
         ) : (
@@ -122,10 +130,26 @@ export function NotificationsPage() {
                   <h3 className="text-xs font-mono uppercase tracking-wider text-[#68736A]">
                     {group}
                   </h3>
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     {items.map((notif) => {
+                      if (notif.kind === 'join_request' && notif.request) {
+                        return (
+                          <IncomingJoinRequestCard
+                            key={notif.id}
+                            request={notif.request}
+                            showSquadInfo
+                            onAccept={(sqId, reqId, assignedRole) =>
+                              handleIncomingRequest(sqId, reqId, 'accept', assignedRole)
+                            }
+                            onReject={(sqId, reqId) =>
+                              handleIncomingRequest(sqId, reqId, 'reject')
+                            }
+                          />
+                        );
+                      }
+
                       const isPending = notif.status === 'pending';
-                      const isBusy = busyId === notif.id;
+                      const isBusy = busyId === notif.invitationId;
                       const statusTone =
                         notif.status === 'accepted' || isPending ? 'lime' : 'neutral';
 
@@ -172,7 +196,7 @@ export function NotificationsPage() {
                                   variant="primary"
                                   size="sm"
                                   disabled={isBusy}
-                                  onClick={() => handleRespond(notif.id, true)}
+                                  onClick={() => handleRespond(notif.invitationId, true)}
                                 >
                                   {isBusy ? 'Processing...' : 'Accept'}
                                 </Button>
@@ -180,7 +204,7 @@ export function NotificationsPage() {
                                   variant="ghost"
                                   size="sm"
                                   disabled={isBusy}
-                                  onClick={() => handleRespond(notif.id, false)}
+                                  onClick={() => handleRespond(notif.invitationId, false)}
                                   className="text-red-300 hover:text-red-200 hover:bg-red-500/10"
                                 >
                                   Decline

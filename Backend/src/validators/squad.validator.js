@@ -267,8 +267,8 @@ export function validateJoinRequest(req) {
   const errors = [];
   const { role, intro, motivation } = req.body || {};
 
-  if (!role || typeof role !== 'string' || !role.trim()) {
-    errors.push({ field: 'role', message: 'Preferred role is required.' });
+  if (role !== undefined && typeof role !== 'string') {
+    errors.push({ field: 'role', message: 'Preferred role must be a text value.' });
   }
   if (!intro || typeof intro !== 'string' || !intro.trim()) {
     errors.push({ field: 'intro', message: 'Short introduction is required.' });

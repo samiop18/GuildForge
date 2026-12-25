@@ -5,6 +5,7 @@ import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { sendSuccess } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { inferSkillFromRole, normalizeAndSyncRoleSlots } from '../utils/roleSlotHelper.js';
 import { serializeSquad, serializeSquadMember } from '../utils/squadSerializer.js';
 import { serializePublicUser } from '../utils/userSerializer.js';
 import {
@@ -57,10 +58,104 @@ async function assertJoinConstraints(squad, candidateUser) {
   }
 }
 
+function resolveOpenLeaderRole(squad, requestedRole) {
+  const syncedRoles = normalizeAndSyncRoleSlots({
+    requiredRoles: squad.requiredRoles,
+    members: squad.members,
+    ownerId: squad.owner,
+    leaderRole: squad.leaderRole,
+    maximumMembers: squad.maximumMembers,
+  });
+
+  const openRoles = syncedRoles.filter(
+    (r) => !r.isLeaderSlot && r.filledSlots < r.slots && r.status === 'Open'
+  );
+
+  if (openRoles.length === 0) {
+    throw new ApiError(
+      400,
+      'No open role positions are currently available in this squad. The squad leader must open a role first.'
+    );
+  }
+
+  const normalizedRequested = (requestedRole || '').toString().trim();
+  if (!normalizedRequested) {
+    throw new ApiError(
+      400,
+      `Please select one of the squad's open roles: ${openRoles.map((r) => r.role).join(', ')}.`
+    );
+  }
+
+  const matched = openRoles.find(
+    (r) => r.role.toLowerCase() === normalizedRequested.toLowerCase()
+  );
+  if (!matched) {
+    throw new ApiError(
+      400,
+      `Role "${normalizedRequested}" is not currently open in this squad. Available open roles: ${openRoles.map((r) => r.role).join(', ')}.`
+    );
+  }
+
+  return matched.role;
+}
+
+const PENDING_LEADER_ROLE_LABEL = 'Pending Leader Assignment';
+const JOIN_REQUEST_SQUAD_FIELDS =
+  'name initials logo projectTitle owner leaderRole maximumMembers members requiredRoles';
+
+function getSquadOpenNonLeaderRoles(squad) {
+  const syncedRoles = normalizeAndSyncRoleSlots({
+    requiredRoles: squad.requiredRoles,
+    members: squad.members,
+    ownerId: squad.owner,
+    leaderRole: squad.leaderRole,
+    maximumMembers: squad.maximumMembers,
+  });
+  return syncedRoles.filter(
+    (r) => !r.isLeaderSlot && r.filledSlots < r.slots && r.status === 'Open'
+  );
+}
+
+function resolveJoinRequestSubmitRole(squad, requestedRole) {
+  const openRoles = getSquadOpenNonLeaderRoles(squad);
+  if (openRoles.length === 0) {
+    return PENDING_LEADER_ROLE_LABEL;
+  }
+
+  const normalizedRequested = (requestedRole || '').toString().trim();
+  if (!normalizedRequested) {
+    throw new ApiError(
+      400,
+      `Please select one of the squad's open roles: ${openRoles.map((r) => r.role).join(', ')}.`
+    );
+  }
+
+  const matched = openRoles.find(
+    (r) => r.role.toLowerCase() === normalizedRequested.toLowerCase()
+  );
+  if (!matched) {
+    throw new ApiError(
+      400,
+      `Role "${normalizedRequested}" is not currently open in this squad. Available open roles: ${openRoles.map((r) => r.role).join(', ')}.`
+    );
+  }
+
+  return matched.role;
+}
+
+function isSquadLeader(squad, userId) {
+  if (!squad || !userId) return false;
+  return squad.owner.toString() === userId.toString();
+}
+
 function serializeJoinRequest(doc) {
   const applicantPopulated =
     doc.applicant && typeof doc.applicant === 'object' && 'email' in doc.applicant;
   const squadPopulated = doc.squad && typeof doc.squad === 'object' && 'name' in doc.squad;
+  const openRoles = squadPopulated ? getSquadOpenNonLeaderRoles(doc.squad) : [];
+  const activeCount = squadPopulated
+    ? (doc.squad.members || []).filter((m) => m.membershipStatus === 'active').length
+    : undefined;
 
   return {
     id: doc._id.toString(),
@@ -72,6 +167,10 @@ function serializeJoinRequest(doc) {
           initials: doc.squad.initials,
           logo: doc.squad.logo || '',
           projectTitle: doc.squad.projectTitle,
+          ownerId: doc.squad.owner?.toString(),
+          maximumMembers: doc.squad.maximumMembers || 4,
+          activeMemberCount: activeCount,
+          openRoles,
         }
       : undefined,
     applicantId: applicantPopulated ? doc.applicant._id.toString() : doc.applicant?.toString(),
@@ -212,17 +311,18 @@ export const submitJoinRequest = asyncHandler(async (req, res) => {
   }
 
   const { role, intro, motivation, experience } = req.body;
+  const assignedRole = resolveJoinRequestSubmitRole(squad, role);
   const joinRequest = await JoinRequest.create({
     squad: squad._id,
     applicant: req.user._id,
-    role: role.trim(),
+    role: assignedRole,
     intro: intro.trim(),
     motivation: motivation.trim(),
     experience: experience?.trim() || '',
     status: 'pending',
   });
 
-  await joinRequest.populate('squad', 'name initials logo projectTitle');
+  await joinRequest.populate('squad', JOIN_REQUEST_SQUAD_FIELDS);
   await joinRequest.populate('applicant', POPULATE_SQUAD_USER_FIELDS);
 
   return sendSuccess(res, 201, 'Join request submitted.', {
@@ -236,13 +336,13 @@ export const getSquadJoinRequests = asyncHandler(async (req, res) => {
     throw new ApiError(404, 'Squad not found.');
   }
 
-  if (!isSquadManager(squad, req.user._id)) {
-    throw new ApiError(403, 'Only squad owners or admins can view incoming join requests.');
+  if (!isSquadLeader(squad, req.user._id)) {
+    throw new ApiError(403, 'Only the squad leader can view incoming join requests.');
   }
 
   const requests = await JoinRequest.find({ squad: squad._id })
     .populate('applicant', POPULATE_SQUAD_USER_FIELDS)
-    .populate('squad', 'name initials logo projectTitle')
+    .populate('squad', JOIN_REQUEST_SQUAD_FIELDS)
     .sort({ createdAt: -1 });
 
   return sendSuccess(res, 200, 'Squad join requests retrieved.', {
@@ -250,9 +350,32 @@ export const getSquadJoinRequests = asyncHandler(async (req, res) => {
   });
 });
 
+export const getIncomingLeaderJoinRequests = asyncHandler(async (req, res) => {
+  const leaderSquads = await Squad.find(
+    { owner: req.user._id, status: { $ne: 'archived' } },
+    '_id'
+  ).lean();
+  const squadIds = leaderSquads.map((s) => s._id);
+
+  if (squadIds.length === 0) {
+    return sendSuccess(res, 200, 'Incoming leader join requests retrieved.', {
+      joinRequests: [],
+    });
+  }
+
+  const requests = await JoinRequest.find({ squad: { $in: squadIds } })
+    .populate('applicant', POPULATE_SQUAD_USER_FIELDS)
+    .populate('squad', JOIN_REQUEST_SQUAD_FIELDS)
+    .sort({ createdAt: -1 });
+
+  return sendSuccess(res, 200, 'Incoming leader join requests retrieved.', {
+    joinRequests: requests.map(serializeJoinRequest),
+  });
+});
+
 export const getMyJoinRequests = asyncHandler(async (req, res) => {
   const requests = await JoinRequest.find({ applicant: req.user._id })
-    .populate('squad', 'name initials logo projectTitle')
+    .populate('squad', JOIN_REQUEST_SQUAD_FIELDS)
     .sort({ createdAt: -1 });
 
   return sendSuccess(res, 200, 'My join requests retrieved.', {
@@ -266,8 +389,8 @@ export const acceptJoinRequest = asyncHandler(async (req, res) => {
     throw new ApiError(404, 'Squad not found.');
   }
 
-  if (!isSquadManager(squad, req.user._id)) {
-    throw new ApiError(403, 'Only squad owners or admins can accept join requests.');
+  if (!isSquadLeader(squad, req.user._id)) {
+    throw new ApiError(403, 'Only the squad leader can accept join requests.');
   }
 
   const joinRequest = await JoinRequest.findOne({
@@ -287,12 +410,107 @@ export const acceptJoinRequest = asyncHandler(async (req, res) => {
   }
   await assertJoinConstraints(squad, applicantUser);
 
+  const openRoles = getSquadOpenNonLeaderRoles(squad);
+  const requestedOverride = (req.body?.assignedRole || req.body?.role || '').toString().trim();
+  let assignedRole = '';
+
+  if (openRoles.length > 0) {
+    const targetRole =
+      requestedOverride ||
+      (joinRequest.role !== PENDING_LEADER_ROLE_LABEL ? joinRequest.role : '');
+    if (!targetRole) {
+      throw new ApiError(
+        400,
+        `Please assign one of the open roles: ${openRoles.map((r) => r.role).join(', ')}.`
+      );
+    }
+    const matchedOpen = openRoles.find(
+      (r) => r.role.toLowerCase() === targetRole.toLowerCase()
+    );
+    if (matchedOpen) {
+      assignedRole = matchedOpen.role;
+    } else if (requestedOverride) {
+      const synced = normalizeAndSyncRoleSlots({
+        requiredRoles: squad.requiredRoles,
+        members: squad.members,
+        ownerId: squad.owner,
+        leaderRole: squad.leaderRole,
+        maximumMembers: squad.maximumMembers,
+      });
+      const totalAllocated = synced.reduce((sum, r) => sum + (Number(r.slots) || 1), 0);
+      if (totalAllocated >= (squad.maximumMembers || 4)) {
+        throw new ApiError(
+          400,
+          `All role slots are already allocated. Assign one of the open roles: ${openRoles.map((r) => r.role).join(', ')}.`
+        );
+      }
+      squad.requiredRoles.push({
+        role: requestedOverride,
+        skill: inferSkillFromRole(requestedOverride),
+        slots: 1,
+        filledSlots: 0,
+        isLeaderSlot: false,
+        status: 'Open',
+      });
+      await squad.save();
+      assignedRole = requestedOverride;
+    } else {
+      throw new ApiError(
+        400,
+        `Role "${targetRole}" is no longer open. Please assign one of the open roles: ${openRoles.map((r) => r.role).join(', ')}.`
+      );
+    }
+  } else {
+    const leaderChosenRole =
+      requestedOverride ||
+      (joinRequest.role !== PENDING_LEADER_ROLE_LABEL ? joinRequest.role : '');
+    if (!leaderChosenRole) {
+      throw new ApiError(
+        400,
+        'Please assign a role position to this applicant before accepting.'
+      );
+    }
+    const synced = normalizeAndSyncRoleSlots({
+      requiredRoles: squad.requiredRoles,
+      members: squad.members,
+      ownerId: squad.owner,
+      leaderRole: squad.leaderRole,
+      maximumMembers: squad.maximumMembers,
+    });
+    const totalAllocated = synced.reduce((sum, r) => sum + (Number(r.slots) || 1), 0);
+    if (totalAllocated >= (squad.maximumMembers || 4)) {
+      throw new ApiError(
+        400,
+        'All role slots are already filled or allocated. Open or adjust role positions first.'
+      );
+    }
+    const existingNonLeaderIdx = squad.requiredRoles.findIndex(
+      (r) => !r.isLeaderSlot && r.role.toLowerCase() === leaderChosenRole.toLowerCase()
+    );
+    if (existingNonLeaderIdx !== -1) {
+      squad.requiredRoles[existingNonLeaderIdx].slots =
+        (Number(squad.requiredRoles[existingNonLeaderIdx].slots) || 1) + 1;
+    } else {
+      squad.requiredRoles.push({
+        role: leaderChosenRole,
+        skill: inferSkillFromRole(leaderChosenRole),
+        slots: 1,
+        filledSlots: 0,
+        isLeaderSlot: false,
+        status: 'Open',
+      });
+    }
+    await squad.save();
+    assignedRole = leaderChosenRole;
+  }
+
   const updatedSquad = await addMemberAtomically(
     squad._id,
     joinRequest.applicant,
-    joinRequest.role
+    assignedRole
   );
 
+  joinRequest.role = assignedRole;
   joinRequest.status = 'accepted';
   joinRequest.reviewedBy = req.user._id;
   joinRequest.reviewedAt = new Date();
@@ -317,8 +535,8 @@ export const rejectJoinRequest = asyncHandler(async (req, res) => {
     throw new ApiError(404, 'Squad not found.');
   }
 
-  if (!isSquadManager(squad, req.user._id)) {
-    throw new ApiError(403, 'Only squad owners or admins can reject join requests.');
+  if (!isSquadLeader(squad, req.user._id)) {
+    throw new ApiError(403, 'Only the squad leader can reject join requests.');
   }
 
   const joinRequest = await JoinRequest.findOne({
@@ -378,7 +596,7 @@ export const inviteDeveloperToSquad = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Only squad owners or admins can send invitations.');
   }
 
-  const { userId, role = 'Collaborator' } = req.body;
+  const { userId, role } = req.body;
   if (userId.toString() === req.user._id.toString()) {
     throw new ApiError(400, 'You cannot invite yourself to a squad.');
   }
@@ -398,6 +616,7 @@ export const inviteDeveloperToSquad = asyncHandler(async (req, res) => {
   }
 
   await assertJoinConstraints(squad, invitee);
+  const assignedRole = resolveOpenLeaderRole(squad, role);
 
   const existingInvite = await Invitation.findOne({
     squad: squad._id,
@@ -412,7 +631,7 @@ export const inviteDeveloperToSquad = asyncHandler(async (req, res) => {
     squad: squad._id,
     inviter: req.user._id,
     invitee: invitee._id,
-    role: role.trim(),
+    role: assignedRole,
     status: 'pending',
   });
 
@@ -475,11 +694,12 @@ export const acceptInvitation = asyncHandler(async (req, res) => {
     throw new ApiError(404, 'Squad not found.');
   }
   await assertJoinConstraints(targetSquad, req.user);
+  const assignedRole = resolveOpenLeaderRole(targetSquad, invitation.role);
 
   const updatedSquad = await addMemberAtomically(
     invitation.squad,
     req.user._id,
-    invitation.role
+    assignedRole
   );
 
   invitation.status = 'accepted';
