@@ -16,15 +16,11 @@ export function DashboardPage() {
 
   const mappedSquads = useMemo(() => {
     return discoverableSquads.slice(0, 6).map((sq) => ({
-      id: sq.id,
+      ...sq,
       squadRouteId: sq.id,
-      name: sq.name,
-      projectTitle: sq.projectTitle,
       logo: sq.logo || sq.avatar,
-      description: sq.description,
       skills: (sq.technologies || []).slice(0, 3),
-      members: `${sq.memberIds?.length || 1} / ${sq.maxSize} Members`,
-      status: sq.status,
+      memberSummary: `${sq.memberIds?.length || sq.members?.length || 1} / ${sq.maximumMembers || sq.maxSize || 4} Members`,
       synergy: calculateCompatibility(userProfile.skills, sq.requiredSkills),
     }));
   }, [discoverableSquads, userProfile.skills]);
@@ -36,6 +32,7 @@ export function DashboardPage() {
       username: dev.username,
       initials: dev.initials,
       avatar: dev.avatar,
+      gender: dev.gender || 'others',
       role: dev.primarySpecialization || 'Software Developer',
       skills: Object.values(dev.technologies || {}).flat().slice(0, 3),
       match: calculateCompatibility(userProfile.skills, dev.skills),
@@ -59,7 +56,10 @@ export function DashboardPage() {
     return mappedSquads.filter(
       (s) =>
         s.name.toLowerCase().includes(normalizedQuery) ||
-        s.description.toLowerCase().includes(normalizedQuery) ||
+        (s.projectTitle || '').toLowerCase().includes(normalizedQuery) ||
+        (s.description || '').toLowerCase().includes(normalizedQuery) ||
+        (s.universityName || '').toLowerCase().includes(normalizedQuery) ||
+        (s.leaderRole || '').toLowerCase().includes(normalizedQuery) ||
         s.skills.some((sk) => sk.toLowerCase().includes(normalizedQuery))
     );
   }, [mappedSquads, normalizedQuery]);

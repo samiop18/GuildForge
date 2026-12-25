@@ -214,3 +214,10 @@
     rgba(255, 255, 255, 0.06) 75%
   );
 }
+
+.dev-match-outer--pink .dev-match-score {
+  background: linear-gradient(135deg, #fdf2f8 10%, #f472b6 65%, #ec4899 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
