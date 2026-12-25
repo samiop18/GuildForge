@@ -42,7 +42,10 @@ export const protect = asyncHandler(async (req, res, next) => {
     throw new ApiError(401, 'Invalid authentication token.');
   }
 
-  const user = await User.findById(decoded.id).select('+password');
+  const [user, hasPwDoc] = await Promise.all([
+    User.findById(decoded.id),
+    User.exists({ _id: decoded.id, password: { $exists: true, $nin: [null, ''] } }),
+  ]);
   if (!user) {
     clearExpiredAuthCookie(res);
     throw new ApiError(401, 'Authenticated user no longer exists.');
@@ -83,8 +86,7 @@ export const protect = asyncHandler(async (req, res, next) => {
     }
   }
 
-  user._hasPassword = Boolean(user.password);
-  user.password = undefined;
+  user._hasPassword = Boolean(hasPwDoc);
 
   req.user = user;
   req.authSession = activeSession;

@@ -58,7 +58,7 @@ export function serializePrivateUser(user) {
     location: doc.location || '',
     githubId: doc.githubId || doc.github?.id || null,
     github: serializeGitHubProfile(doc.github),
-    hasPassword: Boolean(doc._hasPassword ?? doc.password),
+    hasPassword: Boolean(user._hasPassword ?? doc._hasPassword ?? doc.password),
     universityId: resolveUniversityId(doc),
     university: resolveUniversityName(doc),
     gender: doc.gender || 'others',
