@@ -57,21 +57,29 @@ export function resolveDiscoveryRoleOption(roleName = '', skillAxis = '') {
   return 'All';
 }
 
+export function resolveSkillAxisForRole(roleName = '', skillAxis = '') {
+  if (skillAxis && SKILL_TO_MIN_QUERY_KEY[skillAxis]) {
+    return skillAxis;
+  }
+
+  const resolvedRole = resolveDiscoveryRoleOption(roleName, '');
+  const roleEntry = Object.entries(SKILL_TO_ROLE_OPTION).find(
+    ([, roleLabel]) => roleLabel === resolvedRole
+  );
+  return roleEntry ? roleEntry[0] : '';
+}
+
 export function buildRoleDiscoveryUrl({ squad, roleSlot }) {
   const params = new URLSearchParams();
 
   const roleName = String(roleSlot?.role || '').trim();
-  const skillAxis = String(roleSlot?.skill || '').trim();
+  const skillAxis = resolveSkillAxisForRole(roleName, String(roleSlot?.skill || '').trim());
 
   if (squad?.id) params.set('inviteSquadId', String(squad.id));
   if (squad?.name) params.set('inviteSquadName', String(squad.name));
   if (roleName) params.set('inviteRole', roleName);
 
-  const matchedRole = resolveDiscoveryRoleOption(roleName, skillAxis);
-  if (matchedRole && matchedRole !== 'All') {
-    params.set('role', matchedRole);
-  }
-
+  // Keep Select Role at "All" so developers with qualifying skills are not excluded by role label
   const skillQueryKey = SKILL_TO_MIN_QUERY_KEY[skillAxis];
   if (skillQueryKey) {
     params.set(skillQueryKey, '5');
